@@ -12,6 +12,8 @@ import json
 import logging
 import math
 from pathlib import Path
+import re
+import stat
 import tempfile
 from typing import Any, Dict, List, Optional, Sequence, Union
 import zipfile
@@ -80,18 +82,56 @@ def _find_fixture(filename: str) -> Path:
     raise FileNotFoundError(f"Fixture '{filename}' not found. Searched paths: {candidates}")
 
 
+MAX_ZIP_ENTRIES = 10_000
+MAX_ZIP_TOTAL_BYTES = 2 * 1024 * 1024 * 1024
+MAX_ZIP_RATIO = 100.0
+SAFE_REGION_RE = re.compile(r"^[A-Za-z0-9_-]{1,16}$")
+SAFE_VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$")
+
+
+def _extract_zip_member(
+    zf: zipfile.ZipFile, member: zipfile.ZipInfo, dest_path: Path, running_bytes: int
+) -> int:
+    """Stream one zip member safely to `dest_path` while enforcing size and compression ratio bounds."""
+    dest_path.parent.mkdir(parents=True, exist_ok=True)
+    member_bytes = 0
+    with zf.open(member, "r") as src, open(dest_path, "wb") as dst:
+        while chunk := src.read(65536):
+            member_bytes += len(chunk)
+            if running_bytes + member_bytes > MAX_ZIP_TOTAL_BYTES:
+                raise ValueError(f"Zip archive exceeds max uncompressed size ({MAX_ZIP_TOTAL_BYTES} bytes)")
+            if member_bytes > 10 * 1024 * 1024 and member.compress_size > 0:
+                if (member_bytes / member.compress_size) > MAX_ZIP_RATIO:
+                    raise ValueError(f"Zip archive member '{member.filename}' exceeds compression ratio cap")
+            dst.write(chunk)
+    return running_bytes + member_bytes
+
+
 def _safe_extract_zip(zf: zipfile.ZipFile, target_dir: Path) -> None:
-    """Extract zip archive safely preventing Zip Slip directory traversal vulnerabilities."""
+    """Extract zip archive safely with Zip Slip, symlink, entry-count, size, and ratio guards."""
     target_resolved = target_dir.resolve()
-    for member in zf.infolist():
-        member_path = target_dir / member.filename
-        try:
-            resolved_dest = member_path.resolve()
-        except Exception as exc:
-            raise ValueError(f"Illegal zip member path: {member.filename}") from exc
+    members = zf.infolist()
+    if len(members) > MAX_ZIP_ENTRIES:
+        raise ValueError(f"Zip archive entry count ({len(members)}) exceeds limit ({MAX_ZIP_ENTRIES})")
+
+    running_bytes = 0
+    for member in members:
+        if stat.S_ISLNK(member.external_attr >> 16):
+            raise ValueError(f"Zip archive contains forbidden symlink member: {member.filename}")
+        if member.file_size > 10 * 1024 * 1024 and member.compress_size > 0:
+            if (member.file_size / member.compress_size) > MAX_ZIP_RATIO:
+                raise ValueError(f"Zip archive member '{member.filename}' exceeds compression ratio cap")
+        resolved_dest = (target_dir / member.filename).resolve()
         if not resolved_dest.is_relative_to(target_resolved):
             raise ValueError(f"Zip Slip path traversal attempt detected: {member.filename}")
-    zf.extractall(target_dir)
+        if member.is_dir():
+            resolved_dest.mkdir(parents=True, exist_ok=True)
+            continue
+        try:
+            running_bytes = _extract_zip_member(zf, member, resolved_dest, running_bytes)
+        except Exception:
+            resolved_dest.unlink(missing_ok=True)
+            raise
 
 
 def haversine_distance_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -298,6 +338,60 @@ def _ingest_live_sources(
         raise PackBuildError(f"Failed to ingest civic high sites source: {exc}") from exc
 
 
+def _export_civic_overlay_pack(
+    registry: UnifiedTowerRegistry,
+    reg: str,
+    out_path: Path,
+    pack_version: str,
+    civic_sources: List[PackSourceInfo],
+    base_url: Optional[str],
+) -> Optional[RegionPackInfo]:
+    """Export an ODbL-1.0 civic infrastructure overlay pack for `reg` when civic rows exist."""
+    import shutil
+
+    cursor = registry.conn.cursor()
+    cursor.execute(
+        """
+        SELECT COUNT(*) FROM towers
+        WHERE (UPPER(COALESCE(region_code, '')) = UPPER(?)
+           OR UPPER(COALESCE(region_code, '')) = UPPER(?))
+          AND LOWER(source_dataset) IN ('civic', 'civic_osm', 'osm');
+        """,
+        (reg, f"US-{reg}"),
+    )
+    civic_count_row = cursor.fetchone()
+    if not (civic_count_row and civic_count_row[0] > 0):
+        return None
+
+    overlay_pack_id = f"towers-{reg.lower()}-civic-osm"
+    overlay_info = export_region_pack(
+        registry=registry,
+        region_code=reg,
+        out_dir=out_path,
+        pack_version=pack_version,
+        sources=civic_sources,
+        pack_id=overlay_pack_id,
+        include_datasets=["civic", "civic_osm", "osm"],
+    )
+    if base_url:
+        overlay_info.url = f"{base_url.rstrip('/')}/{overlay_pack_id}-{overlay_info.pack_version}.sqlite.gz"
+
+    overlay_archive = out_path / f"{overlay_pack_id}-{pack_version}.sqlite.gz"
+    us_overlay_file = out_path / f"us-{reg.lower()}-civic-osm-{pack_version}.sqlite.gz"
+    if overlay_archive.is_file() and not us_overlay_file.exists():
+        shutil.copy2(overlay_archive, us_overlay_file)
+    return overlay_info
+
+
+def _validate_build_inputs(regions_list: Sequence[str], pack_version: str) -> None:
+    """Validate region codes and pack version against safe filename allowlists."""
+    if not SAFE_VERSION_RE.fullmatch((pack_version or "").strip()):
+        raise ValueError(f"Invalid pack_version '{pack_version}': traversal or special chars disallowed")
+    for reg in regions_list:
+        if not SAFE_REGION_RE.fullmatch(reg):
+            raise ValueError(f"Invalid region code '{reg}': traversal or special chars disallowed")
+
+
 def build_region_packs(
     regions: Sequence[str],
     out_dir: Union[str, Path],
@@ -339,6 +433,7 @@ def build_region_packs(
         regions_list = list(NORTH_AMERICA_CATALOG.keys())
     else:
         regions_list = [r.strip().upper() for r in regions]
+    _validate_build_inputs(regions_list, pack_version)
 
     with tempfile.TemporaryDirectory() as td:
         staging_db = Path(td) / "staging_packs.db"
@@ -541,42 +636,11 @@ def build_region_packs(
                     shutil.copy2(base_archive, us_file)
 
                 # 2. Civic Infrastructure Overlay pack carrying ODbL-1.0 license metadata
-                cursor = registry.conn.cursor()
-                cursor.execute(
-                    """
-                    SELECT COUNT(*) FROM towers
-                    WHERE (UPPER(COALESCE(region_code, '')) = UPPER(?)
-                       OR UPPER(COALESCE(region_code, '')) = UPPER(?))
-                      AND LOWER(source_dataset) IN ('civic', 'civic_osm', 'osm');
-                    """,
-                    (reg, f"US-{reg}"),
+                overlay_pack_info = _export_civic_overlay_pack(
+                    registry, reg, out_path, pack_version, civic_sources, base_url
                 )
-                civic_count_row = cursor.fetchone()
-                civic_count = civic_count_row[0] if civic_count_row else 0
-
-                if civic_count > 0:
-                    overlay_pack_id = f"towers-{reg.lower()}-civic-osm"
-                    overlay_pack_info = export_region_pack(
-                        registry=registry,
-                        region_code=reg,
-                        out_dir=out_path,
-                        pack_version=pack_version,
-                        sources=civic_sources,
-                        pack_id=overlay_pack_id,
-                        include_datasets=["civic", "civic_osm", "osm"],
-                    )
-                    if base_url:
-                        overlay_filename = f"{overlay_pack_id}-{overlay_pack_info.pack_version}.sqlite.gz"
-                        overlay_pack_info.url = f"{base_url.rstrip('/')}/{overlay_filename}"
-
+                if overlay_pack_info is not None:
                     pack_infos.append(overlay_pack_info)
-
-                    # Maintain us-<region>-civic-osm companion for US regions
-                    overlay_archive = out_path / f"{overlay_pack_id}-{pack_version}.sqlite.gz"
-                    us_overlay_file = out_path / f"us-{reg.lower()}-civic-osm-{pack_version}.sqlite.gz"
-                    if overlay_archive.is_file() and not us_overlay_file.exists():
-                        import shutil
-                        shutil.copy2(overlay_archive, us_overlay_file)
 
             manifest = build_pack_manifest(pack_infos)
             manifest_path = out_path / "manifest.json"

@@ -14,15 +14,19 @@ import gzip
 import hashlib
 import json
 from pathlib import Path
+import re
 import shutil
 import sqlite3
 import tempfile
 from typing import Any, Dict, List, Optional, Sequence, Union
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from meshscout.core.contracts import Result
 from meshscout.core.tower_registry import SCHEMA_VERSION, UnifiedTowerRegistry
+
+SAFE_PACK_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+SAFE_PACK_VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$")
 
 
 class PackSourceInfo(BaseModel):
@@ -48,6 +52,24 @@ class RegionPackInfo(BaseModel):
     url: Optional[str] = Field(default=None, description="Remote download URL if published")
     sources: List[PackSourceInfo] = Field(default_factory=list, description="Source dataset attributions")
     required_hgt_tiles: List[str] = Field(default_factory=list, description="SRTM/3DEP DEM tiles required for region")
+
+    @field_validator("pack_id")
+    @classmethod
+    def _validate_pack_id(cls, value: str) -> str:
+        """Ensure pack_id cannot introduce path traversal or HTML metacharacters."""
+        cleaned = (value or "").strip()
+        if not SAFE_PACK_ID_RE.fullmatch(cleaned):
+            raise ValueError(f"Invalid pack_id '{value}': must match {SAFE_PACK_ID_RE.pattern}")
+        return cleaned
+
+    @field_validator("pack_version")
+    @classmethod
+    def _validate_pack_version(cls, value: str) -> str:
+        """Ensure pack_version cannot introduce path traversal or HTML injection."""
+        cleaned = (value or "").strip()
+        if not SAFE_PACK_VERSION_RE.fullmatch(cleaned):
+            raise ValueError(f"Invalid pack_version '{value}': must match {SAFE_PACK_VERSION_RE.pattern}")
+        return cleaned
 
 
 class PackManifest(BaseModel):
@@ -94,6 +116,29 @@ def compute_sha256(path: Union[str, Path]) -> str:
     return hasher.hexdigest()
 
 
+def _resolve_safe_export_dest(
+    out_dir: Union[str, Path],
+    region_code: str,
+    pack_id: Optional[str],
+    pack_version: str,
+    filename: Optional[str],
+) -> tuple[str, str, Path]:
+    """Validate pack identifiers and resolve archive output path within out_dir."""
+    out_path_dir = Path(out_dir)
+    out_path_dir.mkdir(parents=True, exist_ok=True)
+    clean_region = region_code.strip()
+    effective_pack_id = pack_id or f"towers-{clean_region.lower()}"
+    if not SAFE_PACK_ID_RE.fullmatch(effective_pack_id):
+        raise ValueError(f"Invalid pack_id '{effective_pack_id}'")
+    if not SAFE_PACK_VERSION_RE.fullmatch(pack_version.strip()):
+        raise ValueError(f"Invalid pack_version '{pack_version}'")
+    archive_filename = filename or f"{effective_pack_id}-{pack_version}.sqlite.gz"
+    out_file = (out_path_dir / archive_filename).resolve()
+    if not out_file.is_relative_to(out_path_dir.resolve()):
+        raise ValueError(f"Output pack filename escapes output directory: {archive_filename}")
+    return clean_region, effective_pack_id, out_file
+
+
 def export_region_pack(
     registry: UnifiedTowerRegistry,
     region_code: str,
@@ -128,13 +173,9 @@ def export_region_pack(
     Returns:
         RegionPackInfo descriptor with computed SHA-256 digest and file size.
     """
-    out_path_dir = Path(out_dir)
-    out_path_dir.mkdir(parents=True, exist_ok=True)
-
-    clean_region = region_code.strip()
-    effective_pack_id = pack_id or f"towers-{clean_region.lower()}"
-    archive_filename = filename or f"{effective_pack_id}-{pack_version}.sqlite.gz"
-    out_file = out_path_dir / archive_filename
+    clean_region, effective_pack_id, out_file = _resolve_safe_export_dest(
+        out_dir, region_code, pack_id, pack_version, filename
+    )
 
     sources_list = sources or []
     hgt_list = required_hgt_tiles or []

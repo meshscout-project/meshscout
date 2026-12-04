@@ -19,7 +19,8 @@ import re
 import secrets
 import threading
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+import urllib.parse
 import uuid
 
 from fastapi import Body, FastAPI, HTTPException, Query, Request
@@ -281,9 +282,9 @@ class StageFieldKitRequest(BaseModel):
 
     state: str = "VT"
     target_directory: Optional[str] = None
-    buffer_km: float = 20.0
-    min_zoom: int = 7
-    max_zoom: int = 12
+    buffer_km: float = Field(default=20.0, ge=0.0, le=200.0)
+    min_zoom: int = Field(default=7, ge=0, le=18)
+    max_zoom: int = Field(default=12, ge=0, le=18)
     include_dem: bool = True
     dry_run: bool = False
 
@@ -340,8 +341,8 @@ class ViewshedRequest(BaseModel):
     hardware_preset: Optional[str] = None
     protocol_profile: Optional[str] = None
     season_profile: Optional[str] = None
-    num_radials: int = 72
-    max_range_km: float = 60.0
+    num_radials: int = Field(default=72, ge=8, le=720)
+    max_range_km: float = Field(default=60.0, ge=1.0, le=150.0)
     client_preset: Optional[str] = None
     client_env: Optional[str] = None
     direction: str = "downlink"
@@ -352,7 +353,7 @@ class MeshRouteRequest(BaseModel):
 
     origin_site_id: str
     destination_site_id: str
-    max_hops: int = 3
+    max_hops: int = Field(default=3, ge=1, le=7)
     min_link_margin_db: float = 3.0
     hardware_preset: Optional[str] = None
     protocol_profile: Optional[str] = None
@@ -481,8 +482,8 @@ class TelemetryIngestRequest(BaseModel):
 class CompositeViewshedRequest(BaseModel):
     """Request payload for `POST /api/viewshed/composite`."""
 
-    site_ids: List[str] = Field(default_factory=list)
-    ad_hoc_pins: List[AdHocPin] = Field(default_factory=list)
+    site_ids: List[str] = Field(default_factory=list, max_length=50)
+    ad_hoc_pins: List[AdHocPin] = Field(default_factory=list, max_length=50)
     include_active_nodes: bool = Field(default=False)
     max_range_km: float = Field(default=60.0, ge=5.0, le=150.0)
     num_radials: int = Field(default=72, ge=16, le=360)
@@ -1196,6 +1197,309 @@ def _get_thread_local_telemetry_cache(target_app: FastAPI) -> UnifiedTelemetryCa
     return current_cache
 
 
+_LOCAL_ALLOWED_HOSTS = frozenset({"127.0.0.1", "localhost", "::1", "testserver"})
+
+
+def _verify_coordinator_auth_headers(
+    is_hosted: bool, expected_token: str, request: Request
+) -> bool:
+    """Validate coordinator authentication token headers when hosted_mode is enabled."""
+    if not is_hosted:
+        return True
+    if not expected_token:
+        return False
+    provided_token: Optional[str] = request.headers.get("x-club-token")
+    if not provided_token and "authorization" in request.headers:
+        parts = request.headers.get("authorization", "").split(None, 1)
+        if len(parts) == 2 and parts[0].lower() == "bearer":
+            provided_token = parts[1]
+    if provided_token:
+        return secrets.compare_digest(provided_token.strip(), expected_token.strip())
+    return False
+
+
+def _require_coordinator_auth(
+    is_hosted: bool, expected_token: str, request: Request
+) -> None:
+    """Raise HTTP 403 if hosted-mode coordinator authentication is missing or invalid."""
+    if not _verify_coordinator_auth_headers(is_hosted, expected_token, request):
+        raise HTTPException(
+            status_code=403,
+            detail="Hosted mode: coordinator authentication required.",
+        )
+
+
+def _validate_local_request_guards(
+    request: Request, is_hosted: bool, max_body_bytes: int = 10_485_760
+) -> Optional[JSONResponse]:
+    """Enforce bounded Content-Length and loopback Host/Origin checks in local mode."""
+    content_len_raw = request.headers.get("content-length")
+    if content_len_raw is not None:
+        try:
+            content_len = int(content_len_raw)
+        except ValueError:
+            return JSONResponse({"detail": "Invalid Content-Length header."}, status_code=400)
+        if content_len < 0:
+            return JSONResponse({"detail": "Invalid Content-Length header."}, status_code=400)
+        if content_len > max_body_bytes:
+            return JSONResponse({"detail": "Request payload too large."}, status_code=413)
+
+    if is_hosted:
+        return None
+
+    host_hdr = request.headers.get("host")
+    if host_hdr:
+        host_name = (urllib.parse.urlparse(f"http://{host_hdr}").hostname or "").lower()
+        if host_name not in _LOCAL_ALLOWED_HOSTS:
+            return JSONResponse({"detail": "Invalid Host header."}, status_code=400)
+
+    if request.method.upper() in {"POST", "PUT", "PATCH", "DELETE"}:
+        for hdr in ("origin", "referer"):
+            hdr_val = request.headers.get(hdr)
+            if hdr_val:
+                hdr_host = (urllib.parse.urlparse(hdr_val).hostname or "").lower()
+                if hdr_host not in _LOCAL_ALLOWED_HOSTS:
+                    return JSONResponse({"detail": "Cross-origin request forbidden."}, status_code=403)
+    return None
+
+
+def _resolve_contained_path(
+    raw_path: str | Path, allowed_roots: Sequence[Path], label: str
+) -> Path:
+    """Resolve `raw_path` and ensure it resides within one of `allowed_roots`."""
+    raw_obj = Path(raw_path)
+    resolved = raw_obj.resolve()
+    roots_resolved = [r.resolve() for r in allowed_roots]
+    if not any(resolved.is_relative_to(r) for r in roots_resolved):
+        raise HTTPException(
+            status_code=400,
+            detail=f"{label} escapes approved directory roots.",
+        )
+    return resolved
+
+
+def _local_meshscout_roots(target_app: FastAPI) -> List[Path]:
+    """Return approved local filesystem roots for staging, ingest, and pack cache operations."""
+    roots: List[Path] = [Path.home() / ".meshscout"]
+    for drv in list_removable_drives():
+        if drv.get("path"):
+            roots.append(Path(drv["path"]))
+    roots.extend(getattr(target_app.state, "allowed_stage_roots", []))
+    return roots
+
+
+def _stage_field_kit_impl(target_app: FastAPI, req: StageFieldKitRequest) -> Dict[str, Any]:
+    """Execute validated offline field-kit staging inside contained output directories."""
+    if req.min_zoom > req.max_zoom:
+        raise HTTPException(status_code=400, detail="min_zoom cannot exceed max_zoom.")
+    if getattr(target_app.state, "hosted_mode", False) and req.target_directory:
+        raise HTTPException(status_code=403, detail="Custom target_directory is disabled in hosted mode.")
+
+    if req.target_directory:
+        allowed = [Path.home() / ".meshscout" / "field-kit", *_local_meshscout_roots(target_app)[1:]]
+        out_dir = _resolve_contained_path(req.target_directory, allowed, "target_directory")
+    else:
+        out_dir = Path.home() / ".meshscout" / "field-kit"
+
+    try:
+        from meshscout.core.staging import stage_offline_region
+        staging_fn = stage_offline_region
+    except ImportError:
+        staging_fn = _fallback_stage_offline_region
+
+    res = staging_fn(
+        state_code=req.state,
+        output_dir=out_dir,
+        buffer_km=req.buffer_km,
+        min_zoom=req.min_zoom,
+        max_zoom=req.max_zoom,
+        include_dem=req.include_dem,
+        dry_run=req.dry_run,
+    )
+    if not req.dry_run:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / "Start_MeshScout.bat").write_text(START_BAT_CONTENT, encoding="utf-8")
+        (out_dir / "Start_MeshScout.sh").write_text(START_SH_CONTENT, encoding="utf-8")
+        (out_dir / "README_FIELD_OPS.txt").write_text(README_FIELD_OPS_CONTENT, encoding="utf-8")
+
+    summary = res.value if hasattr(res, "value") else res
+    return {"ok": True, "dry_run": req.dry_run, "summary": summary, "output_dir": str(out_dir)}
+
+
+def _resolve_ingest_sources(
+    target_app: FastAPI, req: TowerIngestRequest
+) -> Tuple[str, List[Tuple[str, Path]]]:
+    """Resolve approved tower ingest source paths against bundled fixtures and configured roots."""
+    source = (req.source or "all").lower().strip()
+    fixtures_dir = Path(__file__).resolve().parent.parent.parent.parent / "fixtures"
+    if not fixtures_dir.exists():
+        fixtures_dir = Path(__file__).resolve().parent.parent.parent / "fixtures"
+    allowed = [fixtures_dir, *_local_meshscout_roots(target_app)]
+
+    if req.path and getattr(target_app.state, "hosted_mode", False):
+        raise HTTPException(status_code=403, detail="Custom file path ingest is disabled in hosted mode.")
+
+    custom_path = _resolve_contained_path(req.path, allowed, "Tower ingest path") if req.path else None
+    source_map = {
+        "civic": ("civic", fixtures_dir / "civic_highsites_catalog.json"),
+        "civic_osm": ("civic", fixtures_dir / "civic_highsites_catalog.json"),
+        "osm": ("civic", fixtures_dir / "civic_highsites_catalog.json"),
+        "fcc": ("fcc_asr", fixtures_dir / "fcc_asr_vt_sample.dat"),
+        "fcc_asr": ("fcc_asr", fixtures_dir / "fcc_asr_vt_sample.dat"),
+        "ised": ("ised_sms", fixtures_dir / "ised_sms_sample.csv"),
+        "ised_sms": ("ised_sms", fixtures_dir / "ised_sms_sample.csv"),
+    }
+    if source in source_map:
+        canon, default_p = source_map[source]
+        return source, [(canon, custom_path or default_p)]
+    if source == "all":
+        defaults = [
+            ("civic", fixtures_dir / "civic_highsites_catalog.json"),
+            ("fcc_asr", fixtures_dir / "fcc_asr_vt_sample.dat"),
+            ("ised_sms", fixtures_dir / "ised_sms_sample.csv"),
+        ]
+        return source, [(name, p) for name, p in defaults if p.exists()]
+    raise HTTPException(
+        status_code=400,
+        detail=f"Unsupported tower source '{req.source}'. Supported: civic, fcc, ised, all",
+    )
+
+
+def _ingest_towers_impl(target_app: FastAPI, req: TowerIngestRequest) -> Dict[str, Any]:
+    """Validate region and execute tower source ingestion."""
+    t_reg = _get_thread_local_tower_registry(target_app)
+    if req.region:
+        reg_res = resolve_regional_bounds(req.region)
+        if not reg_res.ok and "_" in req.region:
+            parts = req.region.split("_", 1)
+            reg_res = resolve_regional_bounds(parts[0], parts[1])
+        if not reg_res.ok:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid region '{req.region}': {reg_res.error.message if reg_res.error else 'Unknown'}",
+            )
+
+    source, sources_to_run = _resolve_ingest_sources(target_app, req)
+    from meshscout.adapters.tower_ingest import ingest_tower_source
+
+    tier_counts = {1: 0, 2: 0, 3: 0}
+    total_ingested = 0
+    by_region: Dict[str, int] = {}
+    for src_name, src_path in sources_to_run:
+        if not src_path.exists():
+            continue
+        res = ingest_tower_source(
+            t_reg, source=src_name, path=src_path, region_code=req.region, pack_id=req.pack_id
+        )
+        total_ingested += res.get("ingested_count", 0)
+        f_counts = res.get("by_friction_tier", {})
+        tier_counts[1] += f_counts.get("tier_1_civic", 0) or f_counts.get(1, 0)
+        tier_counts[2] += f_counts.get("tier_2_agricultural", 0) or f_counts.get(2, 0)
+        tier_counts[3] += f_counts.get("tier_3_commercial", 0) or f_counts.get(3, 0)
+        for reg_k, cnt in res.get("by_region", {}).items():
+            by_region[reg_k] = by_region.get(reg_k, 0) + cnt
+
+    return {
+        "ok": True,
+        "source": source,
+        "region": req.region,
+        "ingested_count": total_ingested,
+        "by_region": by_region,
+        "by_friction_tier": {
+            "tier_1_civic": tier_counts[1],
+            "tier_2_agricultural": tier_counts[2],
+            "tier_3_commercial": tier_counts[3],
+        },
+    }
+
+
+def _validate_pack_hosts_and_url(
+    req: InstallPacksRequest, default_hosts: Sequence[str]
+) -> List[str]:
+    """Validate optional custom pack hosts and manifest URL for local pack installs."""
+    default_lower = {h.lower() for h in default_hosts}
+    loopback = {"127.0.0.1", "localhost", "::1"}
+    allowed = list(default_hosts)
+    for host_entry in req.allowed_hosts or []:
+        h_clean = host_entry.strip().lower()
+        if h_clean not in default_lower and h_clean not in loopback:
+            raise HTTPException(status_code=400, detail=f"Untrusted pack host '{host_entry}' rejected.")
+        if h_clean not in allowed:
+            allowed.append(h_clean)
+
+    if req.manifest_url:
+        parsed = urllib.parse.urlparse(req.manifest_url)
+        host_l = (parsed.hostname or "").lower()
+        scheme_l = (parsed.scheme or "").lower()
+        ok_https = scheme_l == "https" and host_l in default_lower
+        ok_loopback = scheme_l == "http" and host_l in loopback
+        if not (ok_https or ok_loopback):
+            raise HTTPException(status_code=400, detail="Custom manifest_url must use approved HTTPS or local loopback.")
+        if ok_loopback and host_l not in allowed:
+            allowed.append(host_l)
+    return allowed
+
+
+def _build_pack_client_for_request(target_app: FastAPI, req: InstallPacksRequest) -> Tuple[Any, List[Path]]:
+    """Build a hardened PackClient after validating custom hosts, manifest URLs, and cache_dir."""
+    from meshscout.adapters.pack_client import DEFAULT_ALLOWED_HOSTS, PackClient
+
+    is_hosted = bool(getattr(target_app.state, "hosted_mode", False))
+    allowed_roots = _local_meshscout_roots(target_app)
+    if is_hosted and (req.allowed_hosts or req.manifest_url or req.cache_dir):
+        raise HTTPException(status_code=403, detail="Hosted mode restricts custom pack sources and paths.")
+
+    allowed = _validate_pack_hosts_and_url(req, DEFAULT_ALLOWED_HOSTS)
+    client_kwargs: Dict[str, Any] = {"allowed_hosts": allowed}
+    if req.manifest_url:
+        client_kwargs["manifest_url"] = req.manifest_url
+    if req.cache_dir:
+        client_kwargs["cache_dir"] = str(_resolve_contained_path(req.cache_dir, allowed_roots, "cache_dir"))
+    return PackClient(**client_kwargs), allowed_roots
+
+
+def _install_packs_impl(target_app: FastAPI, req: InstallPacksRequest) -> Dict[str, Any]:
+    """Install requested regional packs or validated local .sqlite.gz archives."""
+    from meshscout.core.packs import install_region_pack
+
+    t_reg = _get_thread_local_tower_registry(target_app)
+    client, allowed_roots = _build_pack_client_for_request(target_app, req)
+    is_hosted = bool(getattr(target_app.state, "hosted_mode", False))
+
+    target_codes = list(req.region_codes)
+    if not target_codes and req.region_code:
+        target_codes.append(req.region_code)
+    if not target_codes:
+        raise HTTPException(status_code=400, detail="No region_codes provided for pack installation.")
+
+    installed_packs: List[Dict[str, Any]] = []
+    errors: List[Dict[str, str]] = []
+    total_rows = 0
+    for code in target_codes:
+        if code.endswith(".sqlite.gz") or code.endswith(".gz"):
+            if is_hosted:
+                raise HTTPException(status_code=403, detail="Local pack path installation is disabled in hosted mode.")
+            safe_p = _resolve_contained_path(code, allowed_roots, "Local pack path")
+            res = install_region_pack(t_reg, safe_p)
+        else:
+            res = client.install_pack(t_reg, code)
+
+        if res.ok and res.value is not None:
+            installed_packs.append(res.value.model_dump(mode="json"))
+            total_rows += res.value.row_count
+        else:
+            err_msg = res.error.message if res.error else f"Failed to install pack for '{code}'"
+            errors.append({"region_code": code, "error": err_msg})
+
+    return {
+        "ok": len(installed_packs) > 0,
+        "installed": installed_packs,
+        "row_count": total_rows,
+        "total_rows": total_rows,
+        "errors": errors,
+    }
+
+
 def create_web_app(
     db_path: Optional[Path | str] = None,
     tower_db_path: Optional[Path | str] = None,
@@ -1323,23 +1627,21 @@ def create_web_app(
     app.state.club_token = expected_token
     app.state.tiles_dir = Path(tiles_dir) if tiles_dir is not None else None
     app.state.tile_readers = {}
+    app.state.allowed_stage_roots = (
+        [Path(db_path).resolve().parent]
+        if (db_path is not None and str(db_path) != ":memory:" and not is_hosted)
+        else []
+    )
+
+    @app.middleware("http")
+    async def _local_boundary_middleware(request: Request, call_next: Any) -> Any:
+        blocked = _validate_local_request_guards(request, is_hosted)
+        if blocked is not None:
+            return blocked
+        return await call_next(request)
 
     def _verify_coordinator_auth(request: Request) -> bool:
-        if not is_hosted:
-            return True
-        if not expected_token:
-            return False
-        provided_token: Optional[str] = None
-        if "x-club-token" in request.headers:
-            provided_token = request.headers.get("x-club-token")
-        elif "authorization" in request.headers:
-            auth_header = request.headers.get("authorization", "")
-            parts = auth_header.split(None, 1)
-            if len(parts) == 2 and parts[0].lower() == "bearer":
-                provided_token = parts[1]
-        if provided_token:
-            return secrets.compare_digest(provided_token.strip(), expected_token.strip())
-        return False
+        return _verify_coordinator_auth_headers(is_hosted, expected_token, request)
 
     def _resolve_site_by_id(sid: str) -> Optional[SiteCandidate]:
         """Resolve a site identifier against living registry nodes, fixtures, or towers."""
@@ -1427,8 +1729,10 @@ def create_web_app(
 
     @app.post("/api/state")
     def update_workspace_state(
+        request: Request,
         payload: Dict[str, Any] = Body(default_factory=dict),
     ) -> Dict[str, Any]:
+        _require_coordinator_auth(is_hosted, expected_token, request)
         current_data = registry.get_preferences().model_dump()
         allowed_fields = set(WorkspacePreferences.model_fields.keys())
         for key, val in payload.items():
@@ -1522,7 +1826,8 @@ def create_web_app(
         }
 
     @app.post("/api/counties/switch")
-    def switch_county(req: CountySwitchRequest) -> Dict[str, Any]:
+    def switch_county(request: Request, req: CountySwitchRequest) -> Dict[str, Any]:
+        _require_coordinator_auth(is_hosted, expected_token, request)
         c_res = load_county_candidates(req.county)
         if not c_res.ok or c_res.value is None:
             raise HTTPException(
@@ -1579,7 +1884,8 @@ def create_web_app(
         }
 
     @app.post("/api/regions/switch")
-    def switch_region(req: RegionSwitchRequest) -> Dict[str, Any]:
+    def switch_region(request: Request, req: RegionSwitchRequest) -> Dict[str, Any]:
+        _require_coordinator_auth(is_hosted, expected_token, request)
         bounds_res = resolve_regional_bounds(req.state, req.subregion)
         if not bounds_res.ok or bounds_res.value is None:
             na_res = resolve_north_america_bounds(req.state, req.subregion)
@@ -2881,7 +3187,8 @@ def create_web_app(
         }
 
     @app.post("/api/pins/promote")
-    def promote_pin_endpoint(req: PromotePinRequest) -> Dict[str, Any]:
+    def promote_pin_endpoint(request: Request, req: PromotePinRequest) -> Dict[str, Any]:
+        _require_coordinator_auth(is_hosted, expected_token, request)
         cand = pin_to_site_candidate(req.pin)
         try:
             status_enum = (
@@ -4288,44 +4595,10 @@ def create_web_app(
         )
 
     @app.post("/api/stage/field-kit")
-    def stage_field_kit(req: StageFieldKitRequest) -> Dict[str, Any]:
+    def stage_field_kit(request: Request, req: StageFieldKitRequest) -> Dict[str, Any]:
         """Stage an offline tactical field kit to a removable USB drive or local path."""
-        if req.target_directory:
-            out_dir = Path(req.target_directory)
-        else:
-            out_dir = Path.home() / ".meshscout" / "field-kit"
-
-        staging_fn = None
-        try:
-            from meshscout.core.staging import stage_offline_region
-            staging_fn = stage_offline_region
-        except ImportError:
-            staging_fn = _fallback_stage_offline_region
-
-        res = staging_fn(
-            state_code=req.state,
-            output_dir=out_dir,
-            buffer_km=req.buffer_km,
-            min_zoom=req.min_zoom,
-            max_zoom=req.max_zoom,
-            include_dem=req.include_dem,
-            dry_run=req.dry_run,
-        )
-
-        if not req.dry_run:
-            out_dir.mkdir(parents=True, exist_ok=True)
-            (out_dir / "Start_MeshScout.bat").write_text(START_BAT_CONTENT, encoding="utf-8")
-            (out_dir / "Start_MeshScout.sh").write_text(START_SH_CONTENT, encoding="utf-8")
-            (out_dir / "README_FIELD_OPS.txt").write_text(README_FIELD_OPS_CONTENT, encoding="utf-8")
-
-        summary = res.value if hasattr(res, "value") else res
-
-        return {
-            "ok": True,
-            "dry_run": req.dry_run,
-            "summary": summary,
-            "output_dir": str(out_dir),
-        }
+        _require_coordinator_auth(is_hosted, expected_token, request)
+        return _stage_field_kit_impl(app, req)
 
     @app.get("/api/towers/search")
     def search_towers(
@@ -4335,7 +4608,7 @@ def create_web_app(
         max_lon: Optional[float] = Query(default=None),
         types: Optional[str] = Query(default=None),
         max_friction: Optional[int] = Query(default=None),
-        limit: int = Query(default=300),
+        limit: int = Query(default=300, ge=1, le=2000),
         zoom: Optional[int] = Query(default=None),
         region: Optional[str] = Query(default=None),
     ) -> Dict[str, Any]:
@@ -4384,85 +4657,12 @@ def create_web_app(
 
     @app.post("/api/towers/ingest")
     def ingest_towers_endpoint(
+        request: Request,
         req: TowerIngestRequest = Body(default_factory=TowerIngestRequest),
     ) -> Dict[str, Any]:
         """Trigger tower ingestion from civic, FCC ASR, or Canadian ISED sources."""
-        t_reg = _get_thread_local_tower_registry(app)
-        if req.region:
-            reg_res = resolve_regional_bounds(req.region)
-            if not reg_res.ok and "_" in req.region:
-                parts = req.region.split("_", 1)
-                reg_res = resolve_regional_bounds(parts[0], parts[1])
-            if not reg_res.ok:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Invalid region '{req.region}': {reg_res.error.message if reg_res.error else 'Unknown'}",
-                )
-
-        source = (req.source or "all").lower().strip()
-        fixtures_dir = Path(__file__).resolve().parent.parent.parent.parent / "fixtures"
-        if not fixtures_dir.exists():
-            fixtures_dir = Path(__file__).resolve().parent.parent.parent / "fixtures"
-
-        fcc_sample = fixtures_dir / "fcc_asr_vt_sample.dat"
-        ised_sample = fixtures_dir / "ised_sms_sample.csv"
-        civic_sample = fixtures_dir / "civic_highsites_catalog.json"
-
-        tier_counts = {1: 0, 2: 0, 3: 0}
-        total_ingested = 0
-        by_region: Dict[str, int] = {}
-        sources_to_run: List[Tuple[str, Path]] = []
-
-        if source in ("civic", "civic_osm", "osm"):
-            sources_to_run.append(("civic", Path(req.path) if req.path else civic_sample))
-        elif source in ("fcc", "fcc_asr"):
-            sources_to_run.append(("fcc_asr", Path(req.path) if req.path else fcc_sample))
-        elif source in ("ised", "ised_sms"):
-            sources_to_run.append(("ised_sms", Path(req.path) if req.path else ised_sample))
-        elif source == "all":
-            if civic_sample.exists():
-                sources_to_run.append(("civic", civic_sample))
-            if fcc_sample.exists():
-                sources_to_run.append(("fcc_asr", fcc_sample))
-            if ised_sample.exists():
-                sources_to_run.append(("ised_sms", ised_sample))
-        else:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Unsupported tower source '{req.source}'. Supported: civic, fcc, ised, all",
-            )
-
-        from meshscout.adapters.tower_ingest import ingest_tower_source
-
-        for src_name, src_path in sources_to_run:
-            if src_path.exists():
-                res = ingest_tower_source(
-                    t_reg,
-                    source=src_name,
-                    path=src_path,
-                    region_code=req.region,
-                    pack_id=req.pack_id,
-                )
-                total_ingested += res.get("ingested_count", 0)
-                f_counts = res.get("by_friction_tier", {})
-                tier_counts[1] += f_counts.get("tier_1_civic", 0) or f_counts.get(1, 0)
-                tier_counts[2] += f_counts.get("tier_2_agricultural", 0) or f_counts.get(2, 0)
-                tier_counts[3] += f_counts.get("tier_3_commercial", 0) or f_counts.get(3, 0)
-                for reg_k, cnt in res.get("by_region", {}).items():
-                    by_region[reg_k] = by_region.get(reg_k, 0) + cnt
-
-        return {
-            "ok": True,
-            "source": source,
-            "region": req.region,
-            "ingested_count": total_ingested,
-            "by_region": by_region,
-            "by_friction_tier": {
-                "tier_1_civic": tier_counts[1],
-                "tier_2_agricultural": tier_counts[2],
-                "tier_3_commercial": tier_counts[3],
-            },
-        }
+        _require_coordinator_auth(is_hosted, expected_token, request)
+        return _ingest_towers_impl(app, req)
 
     @app.get("/api/telemetry/nodes")
     def get_telemetry_nodes(
@@ -4473,7 +4673,7 @@ def create_web_app(
         max_lat: Optional[float] = Query(default=None),
         min_lon: Optional[float] = Query(default=None),
         max_lon: Optional[float] = Query(default=None),
-        limit: int = Query(default=500),
+        limit: int = Query(default=500, ge=1, le=2000),
     ) -> Dict[str, Any]:
         """Query active and cached telemetry nodes filtered by regional bounds or bounding box."""
         cache = _get_thread_local_telemetry_cache(app)
@@ -4504,9 +4704,11 @@ def create_web_app(
 
     @app.post("/api/telemetry/ingest")
     def ingest_telemetry_endpoint(
+        request: Request,
         req: TelemetryIngestRequest = Body(...),
     ) -> Dict[str, Any]:
         """Ingest live telemetry packets from Meshtastic MQTT or MeshCore / Reticulum announcements."""
+        _require_coordinator_auth(is_hosted, expected_token, request)
         proto = req.protocol.strip().lower()
         if proto == "meshtastic":
             res = ingest_mqtt_packets(req.raw_data, apply_privacy_fuzz=req.apply_fuzz)
@@ -4655,72 +4857,19 @@ def create_web_app(
 
     @app.post("/api/v1/packs/install")
     def install_packs_endpoint(
+        request: Request,
         req: InstallPacksRequest = Body(...),
     ) -> Dict[str, Any]:
         """Download and install regional data packs into the active tower registry."""
-        import urllib.parse
-        from meshscout.adapters.pack_client import DEFAULT_ALLOWED_HOSTS, PackClient
-        from meshscout.core.packs import install_region_pack
-
-        t_reg = _get_thread_local_tower_registry(app)
-        allowed = list(DEFAULT_ALLOWED_HOSTS)
-        if req.allowed_hosts:
-            allowed.extend(req.allowed_hosts)
-        if req.manifest_url:
-            parsed = urllib.parse.urlparse(req.manifest_url)
-            if parsed.hostname and parsed.hostname not in allowed:
-                allowed.append(parsed.hostname)
-
-        client_kwargs: Dict[str, Any] = {"allowed_hosts": allowed}
-        if req.manifest_url:
-            client_kwargs["manifest_url"] = req.manifest_url
-        if req.cache_dir:
-            client_kwargs["cache_dir"] = req.cache_dir
-
-        client = PackClient(**client_kwargs)
-
-        target_codes = list(req.region_codes)
-        if not target_codes and req.region_code:
-            target_codes.append(req.region_code)
-
-        if not target_codes:
-            raise HTTPException(
-                status_code=400,
-                detail="No region_codes provided for pack installation.",
-            )
-
-        installed_packs: List[Dict[str, Any]] = []
-        errors: List[Dict[str, str]] = []
-        total_rows = 0
-
-        for code in target_codes:
-            p_code = Path(code)
-            if p_code.is_file() and (code.endswith(".sqlite.gz") or code.endswith(".gz")):
-                res = install_region_pack(t_reg, p_code)
-            else:
-                res = client.install_pack(t_reg, code)
-
-            if res.ok and res.value is not None:
-                pack_info = res.value
-                installed_packs.append(pack_info.model_dump(mode="json"))
-                total_rows += pack_info.row_count
-            else:
-                err_msg = res.error.message if res.error else f"Failed to install pack for '{code}'"
-                errors.append({"region_code": code, "error": err_msg})
-
-        return {
-            "ok": len(installed_packs) > 0,
-            "installed": installed_packs,
-            "row_count": total_rows,
-            "total_rows": total_rows,
-            "errors": errors,
-        }
+        _require_coordinator_auth(is_hosted, expected_token, request)
+        return _install_packs_impl(app, req)
 
     @app.delete("/api/v1/packs/{pack_id}")
-    def delete_pack_endpoint(pack_id: str) -> Dict[str, Any]:
+    def delete_pack_endpoint(request: Request, pack_id: str) -> Dict[str, Any]:
         """Uninstall a regional data pack and remove orphaned tower records."""
         from meshscout.core.packs import uninstall_region_pack
 
+        _require_coordinator_auth(is_hosted, expected_token, request)
         t_reg = _get_thread_local_tower_registry(app)
         removed = uninstall_region_pack(t_reg, pack_id)
         return {

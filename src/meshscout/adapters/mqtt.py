@@ -103,6 +103,130 @@ def _extract_packet_coordinate(raw_packet: Dict[str, Any]) -> Optional[Coordinat
     return None
 
 
+MAX_MQTT_STREAM_BYTES = 5 * 1024 * 1024
+MAX_MQTT_PACKETS = 50_000
+
+
+def _parse_ndjson_lines(
+    raw_text: str,
+) -> Tuple[List[Dict[str, Any]], Optional[Result[List[MQTTNodeTelemetry]]]]:
+    """Parse line-delimited NDJSON records into packet dicts."""
+    packet_dicts: List[Dict[str, Any]] = []
+    for line_num, raw_line in enumerate(raw_text.splitlines(), start=1):
+        line = raw_line.strip()
+        if not line:
+            continue
+        if len(packet_dicts) >= MAX_MQTT_PACKETS:
+            return [], Result.fail("TOO_MANY_PACKETS", f"Packet count exceeds {MAX_MQTT_PACKETS}")
+        try:
+            line_data = json.loads(line)
+        except json.JSONDecodeError as err:
+            return [], Result.fail(
+                code="PARSE_ERROR",
+                message=f"Failed to parse JSON or NDJSON packet stream: {err}",
+                details={"line_number": line_num, "line_preview": line[:80]},
+            )
+        if not isinstance(line_data, dict):
+            return [], Result.fail("NDJSON_INVALID_TYPE", f"Line {line_num} does not contain a JSON object.")
+        packet_dicts.append(line_data)
+    return packet_dicts, None
+
+
+def _parse_json_or_ndjson_packets(
+    raw_text: str,
+) -> Tuple[List[Dict[str, Any]], bool, Optional[Result[List[MQTTNodeTelemetry]]]]:
+    """Parse JSON array/envelope or NDJSON lines into packet dicts."""
+    try:
+        parsed_data = json.loads(raw_text)
+    except json.JSONDecodeError:
+        pkts, err_res = _parse_ndjson_lines(raw_text)
+        return pkts, False, err_res
+
+    if isinstance(parsed_data, list):
+        return [p for p in parsed_data if isinstance(p, dict)], False, None
+    if isinstance(parsed_data, dict):
+        file_synthetic = bool(parsed_data.get("synthetic") or parsed_data.get("is_synthetic"))
+        for key in ("packets", "data"):
+            if isinstance(parsed_data.get(key), list):
+                return [p for p in parsed_data[key] if isinstance(p, dict)], file_synthetic, None
+        return [parsed_data], file_synthetic, None
+    return [], False, None
+
+
+def _first_non_empty(mapping: Dict[str, Any], keys: Sequence[str], default: Any = None) -> Any:
+    """Return the first truthy or non-None key value found in `mapping`."""
+    for key in keys:
+        val = mapping.get(key)
+        if val is not None and val != "":
+            return val
+    return default
+
+
+def _parse_mqtt_metrics(pkt: Dict[str, Any]) -> Tuple[str, float, float]:
+    """Validate and convert timestamp, RSSI, and SNR fields for one MQTT packet."""
+    ts_val = _first_non_empty(pkt, ("timestamp_iso", "last_heard_iso", "timestamp", "time"))
+    if isinstance(ts_val, (int, float)) and not isinstance(ts_val, bool):
+        ts_num = float(ts_val)
+        if not math.isfinite(ts_num):
+            raise ValueError("Non-finite timestamp")
+        ts_sec = ts_num / 1000.0 if ts_num > 1e11 else ts_num
+        last_heard_iso = datetime.fromtimestamp(ts_sec, tz=timezone.utc).isoformat()
+    elif isinstance(ts_val, str) and ts_val.strip():
+        last_heard_iso = ts_val.strip()
+    else:
+        last_heard_iso = datetime.now(timezone.utc).isoformat()
+
+    rssi_raw = _first_non_empty(pkt, ("rssi_dbm", "rssi"), -100.0)
+    snr_raw = _first_non_empty(pkt, ("snr_db", "snr"), 0.0)
+    rssi_num, snr_num = float(rssi_raw), float(snr_raw)
+    if not (math.isfinite(rssi_num) and math.isfinite(snr_num)):
+        raise ValueError("Non-finite signal metrics")
+    return last_heard_iso, rssi_num, snr_num
+
+
+def _build_mqtt_record(
+    idx: int, pkt: Dict[str, Any], file_synthetic: bool, apply_privacy_fuzz: bool
+) -> Result[MQTTNodeTelemetry]:
+    """Validate and convert one raw MQTT packet dict into `MQTTNodeTelemetry`."""
+    try:
+        coord = _extract_packet_coordinate(pkt)
+    except (ValueError, TypeError, OverflowError) as exc:
+        return Result.fail("INVALID_COORDINATE", f"Packet at index {idx} has invalid coordinate: {exc}")
+    if coord is None:
+        return Result.fail(
+            code="MISSING_COORDINATES",
+            message=f"Packet at index {idx} lacks geographic coordinates.",
+            details={"packet_id": pkt.get("packet_id", f"idx_{idx}")},
+        )
+    if apply_privacy_fuzz:
+        coord = _fuzz_coordinate(coord)
+
+    node_id = str(_first_non_empty(pkt, ("from_node_id", "node_id", "from", "sender", "packet_id"), f"node_{idx}"))
+    user_block = pkt.get("user") if isinstance(pkt.get("user"), dict) else {}
+    default_short = node_id[-4:] if len(node_id) >= 4 else node_id
+    short_name = str(_first_non_empty(pkt, ("sender_short_name", "short_name"), user_block.get("shortName") or default_short))
+    long_name = str(_first_non_empty(pkt, ("sender_long_name", "long_name"), user_block.get("longName") or short_name))
+
+    try:
+        last_heard_iso, rssi_num, snr_num = _parse_mqtt_metrics(pkt)
+    except (ValueError, TypeError, OverflowError, OSError) as exc:
+        return Result.fail("INVALID_PACKET_FIELD", f"Packet at index {idx} has invalid field value: {exc}")
+
+    return Result.success(
+        MQTTNodeTelemetry(
+            node_id=node_id,
+            short_name=short_name,
+            long_name=long_name,
+            coordinate=coord,
+            last_heard_iso=last_heard_iso,
+            rssi_dbm=rssi_num,
+            snr_db=snr_num,
+            channel=str(_first_non_empty(pkt, ("channel_name", "channel"), "LongFast")),
+            is_synthetic=bool(pkt.get("is_synthetic", pkt.get("synthetic", file_synthetic))),
+        )
+    )
+
+
 def ingest_mqtt_packets(
     raw_text_or_json: str, apply_privacy_fuzz: bool = True
 ) -> Result[List[MQTTNodeTelemetry]]:
@@ -110,118 +234,29 @@ def ingest_mqtt_packets(
 
     When `apply_privacy_fuzz=True`, snaps node coordinates to a ~200m grid using `_fuzz_coordinate`.
     """
+    if len(raw_text_or_json.encode("utf-8", errors="ignore")) > MAX_MQTT_STREAM_BYTES:
+        return Result.fail("STREAM_TOO_LARGE", f"MQTT payload exceeds {MAX_MQTT_STREAM_BYTES} bytes")
+
     raw_text = raw_text_or_json.strip()
     if not raw_text:
         return Result.success([])
 
-    packet_dicts: List[Dict[str, Any]] = []
-    file_synthetic: bool = False
-
-    # Attempt 1: Full JSON parse (array or object wrapper)
-    try:
-        parsed_data = json.loads(raw_text)
-        if isinstance(parsed_data, list):
-            packet_dicts = [p for p in parsed_data if isinstance(p, dict)]
-        elif isinstance(parsed_data, dict):
-            file_synthetic = bool(parsed_data.get("synthetic", False) or parsed_data.get("is_synthetic", False))
-            if "packets" in parsed_data and isinstance(parsed_data["packets"], list):
-                packet_dicts = [p for p in parsed_data["packets"] if isinstance(p, dict)]
-            elif "data" in parsed_data and isinstance(parsed_data["data"], list):
-                packet_dicts = [p for p in parsed_data["data"] if isinstance(p, dict)]
-            else:
-                packet_dicts = [parsed_data]
-    except json.JSONDecodeError:
-        # Attempt 2: Line-delimited NDJSON
-        lines = [line.strip() for line in raw_text.splitlines() if line.strip()]
-        for line_num, line in enumerate(lines, start=1):
-            try:
-                line_data = json.loads(line)
-                if isinstance(line_data, dict):
-                    packet_dicts.append(line_data)
-                else:
-                    return Result.fail(
-                        code="NDJSON_INVALID_TYPE",
-                        message=f"Line {line_num} does not contain a JSON object.",
-                    )
-            except json.JSONDecodeError as err:
-                return Result.fail(
-                    code="PARSE_ERROR",
-                    message=f"Failed to parse JSON or NDJSON packet stream: {err}",
-                    details={"line_number": line_num, "line_preview": line[:80]},
-                )
+    packet_dicts, file_synthetic, err_res = _parse_json_or_ndjson_packets(raw_text)
+    if err_res is not None:
+        return err_res
+    if len(packet_dicts) > MAX_MQTT_PACKETS:
+        return Result.fail("TOO_MANY_PACKETS", f"Packet count ({len(packet_dicts)}) exceeds limit ({MAX_MQTT_PACKETS})")
 
     telemetry_records: List[MQTTNodeTelemetry] = []
     for idx, pkt in enumerate(packet_dicts, start=1):
-        coord = _extract_packet_coordinate(pkt)
-        if coord is None:
+        rec_res = _build_mqtt_record(idx, pkt, file_synthetic, apply_privacy_fuzz)
+        if not rec_res.ok or rec_res.value is None:
             return Result.fail(
-                code="MISSING_COORDINATES",
-                message=f"Packet at index {idx} lacks geographic coordinates.",
-                details={"packet_id": pkt.get("packet_id", f"idx_{idx}")},
+                rec_res.error.code if rec_res.error else "INVALID_PACKET",
+                rec_res.error.message if rec_res.error else "Invalid packet",
+                details=rec_res.error.details if rec_res.error else None,
             )
-
-        if apply_privacy_fuzz:
-            coord = _fuzz_coordinate(coord)
-
-        node_id_raw = (
-            pkt.get("from_node_id")
-            or pkt.get("node_id")
-            or pkt.get("from")
-            or pkt.get("sender")
-            or pkt.get("packet_id")
-            or f"node_{idx}"
-        )
-        node_id = str(node_id_raw)
-
-        user_block = pkt.get("user") if isinstance(pkt.get("user"), dict) else {}
-        short_name = str(
-            pkt.get("sender_short_name")
-            or pkt.get("short_name")
-            or user_block.get("shortName")
-            or (node_id[-4:] if len(node_id) >= 4 else node_id)
-        )
-        long_name = str(
-            pkt.get("sender_long_name")
-            or pkt.get("long_name")
-            or user_block.get("longName")
-            or short_name
-        )
-
-        timestamp_val = (
-            pkt.get("timestamp_iso")
-            or pkt.get("last_heard_iso")
-            or pkt.get("timestamp")
-            or pkt.get("time")
-        )
-        if isinstance(timestamp_val, (int, float)):
-            ts_sec = timestamp_val / 1000.0 if timestamp_val > 1e11 else float(timestamp_val)
-            last_heard_iso = datetime.fromtimestamp(ts_sec, tz=timezone.utc).isoformat()
-        elif isinstance(timestamp_val, str) and timestamp_val.strip():
-            last_heard_iso = timestamp_val.strip()
-        else:
-            last_heard_iso = datetime.now(timezone.utc).isoformat()
-
-        rssi_val = pkt.get("rssi_dbm") if pkt.get("rssi_dbm") is not None else pkt.get("rssi", -100.0)
-        snr_val = pkt.get("snr_db") if pkt.get("snr_db") is not None else pkt.get("snr", 0.0)
-        channel_val = pkt.get("channel_name") or pkt.get("channel") or "LongFast"
-
-        is_synthetic_val = bool(
-            pkt.get("is_synthetic", pkt.get("synthetic", file_synthetic))
-        )
-
-        record = MQTTNodeTelemetry(
-            node_id=node_id,
-            short_name=short_name,
-            long_name=long_name,
-            coordinate=coord,
-            last_heard_iso=last_heard_iso,
-            rssi_dbm=float(rssi_val),
-            snr_db=float(snr_val),
-            channel=str(channel_val),
-            is_synthetic=is_synthetic_val,
-        )
-        telemetry_records.append(record)
-
+        telemetry_records.append(rec_res.value)
     return Result.success(telemetry_records)
 
 

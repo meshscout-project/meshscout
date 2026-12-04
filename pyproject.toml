@@ -35,6 +35,9 @@ web = [
 ]
 dev = [
     "pytest>=8.0.0",
+    "pytest-cov>=5.0.0",
+    "pytest-xdist>=3.5.0",
+    "pytest-timeout>=2.3.0",
     "httpx>=0.24.0",
     "segno>=1.6.0",
 ]

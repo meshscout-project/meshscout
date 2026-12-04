@@ -20,6 +20,8 @@ import urllib.request
 
 from meshscout.core.contracts import Result
 from meshscout.core.packs import (
+    SAFE_PACK_ID_RE,
+    SAFE_PACK_VERSION_RE,
     PackManifest,
     RegionPackInfo,
     compute_sha256,
@@ -35,9 +37,12 @@ DEFAULT_ALLOWED_HOSTS: List[str] = [
     "objects.githubusercontent.com",
     "raw.githubusercontent.com",
     "release-assets.githubusercontent.com",
-    "127.0.0.1",
-    "localhost",
 ]
+
+LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+PINNED_GITHUB_PREFIX = "/meshscout-project/meshscout/"
+MAX_MANIFEST_BYTES = 10 * 1024 * 1024
+MAX_PACK_BYTES = 512 * 1024 * 1024
 
 DEFAULT_MANIFEST_URL: str = os.environ.get(
     "MESHSCOUT_MANIFEST_URL",
@@ -85,6 +90,70 @@ class AllowlistRedirectHandler(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+def _read_bounded_stream(resp: Any, max_bytes: int, label: str) -> bytes:
+    """Read an HTTP response body up to `max_bytes` using bounded 64 KiB chunks."""
+    buf = bytearray()
+    while True:
+        chunk = resp.read(65536)
+        if not chunk:
+            break
+        if len(buf) + len(chunk) > max_bytes:
+            raise ValueError(f"{label} exceeds maximum permitted size ({max_bytes} bytes)")
+        buf.extend(chunk)
+    return bytes(buf)
+
+
+def _find_local_pack_fallback(filename: str, expected_sha256: str) -> Optional[Path]:
+    """Locate a bundled offline pack archive matching the expected SHA-256 digest."""
+    safe_name = Path(filename).name
+    if safe_name != filename or ".." in safe_name:
+        return None
+    base = Path(__file__).resolve()
+    candidates = [
+        base.parent.parent / "data" / "packs" / safe_name,
+        base.parent.parent.parent.parent / "packs" / safe_name,
+        Path.cwd() / "packs" / safe_name,
+        Path.cwd() / "MeshScout" / "packs" / safe_name,
+    ]
+    digest_lower = expected_sha256.strip().lower()
+    for cand in candidates:
+        if cand.is_file() and compute_sha256(cand).lower() == digest_lower:
+            return cand
+    return None
+
+
+def _load_local_manifest_fallback() -> Optional[PackManifest]:
+    """Load bundled local manifest.json when remote retrieval is unavailable."""
+    base = Path(__file__).resolve()
+    candidates = [
+        base.parent.parent / "data" / "packs" / "manifest.json",
+        base.parent.parent.parent.parent / "packs" / "manifest.json",
+        Path.cwd() / "packs" / "manifest.json",
+        Path.cwd() / "MeshScout" / "packs" / "manifest.json",
+    ]
+    for cand in candidates:
+        if cand.is_file():
+            try:
+                return PackManifest.from_json(cand.read_text(encoding="utf-8"))
+            except Exception:
+                pass
+    return None
+
+
+def _resolve_pack_dest(pack_info: RegionPackInfo, target_dir: Path) -> Path:
+    """Validate pack identifiers and resolve destination path inside `target_dir`."""
+    if not SAFE_PACK_ID_RE.fullmatch(pack_info.pack_id) or not SAFE_PACK_VERSION_RE.fullmatch(pack_info.pack_version):
+        raise ValueError(f"Unsafe pack identifier '{pack_info.pack_id}' / '{pack_info.pack_version}'")
+    parsed_url = urllib.parse.urlparse(pack_info.url or "")
+    raw_name = Path(parsed_url.path).name
+    default_name = f"{pack_info.pack_id}-{pack_info.pack_version}.sqlite.gz"
+    filename = raw_name if (raw_name.endswith(".sqlite.gz") and SAFE_PACK_ID_RE.fullmatch(raw_name.replace(".sqlite.gz", ""))) else default_name
+    dest_file = (target_dir / filename).resolve()
+    if not dest_file.is_relative_to(target_dir.resolve()):
+        raise ValueError(f"Pack destination path '{filename}' escapes target directory")
+    return dest_file
+
+
 class PackClient:
     """Client for discovering, downloading, and installing regional tower data packs."""
 
@@ -106,9 +175,14 @@ class PackClient:
             opener: Optional custom urllib OpenerDirector (defaults to allowlist-validated opener).
         """
         self.manifest_url = manifest_url
+        self._using_default_hosts = allowed_hosts is None
         self.allowed_hosts = (
             list(allowed_hosts) if allowed_hosts is not None else list(DEFAULT_ALLOWED_HOSTS)
         )
+        allowed_lower = {h.lower() for h in self.allowed_hosts}
+        self.allow_insecure_local = bool(not self._using_default_hosts and (LOOPBACK_HOSTS & allowed_lower))
+        self.allow_file_scheme = False
+        self.expected_manifest_sha256 = (os.environ.get("MESHSCOUT_MANIFEST_SHA256") or "").strip().lower() or None
         self.cache_dir = Path(cache_dir) if cache_dir is not None else DEFAULT_CACHE_DIR
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self.timeout = timeout
@@ -125,38 +199,33 @@ class PackClient:
         return self.opener.open(req, timeout=self.timeout)
 
     def _is_host_allowed(self, url: str) -> bool:
-        """Verify URL hostname against the configured allowed hosts allowlist.
-
-        Returns True if host is permitted, False otherwise.
-        """
+        """Verify URL scheme, hostname, and pinned repository path against policy."""
         try:
             parsed = urllib.parse.urlparse(url)
-            # Allow file:// scheme if localhost or 127.0.0.1 is in allowed_hosts
-            if parsed.scheme == "file":
-                allowed_lower = {h.lower() for h in self.allowed_hosts}
-                return bool({"127.0.0.1", "localhost"} & allowed_lower)
-
-            if parsed.scheme not in ("http", "https"):
-                return False
-
+            scheme = (parsed.scheme or "").lower()
             hostname = (parsed.hostname or "").lower()
-            if not hostname:
+            allowed_lower = {h.lower() for h in self.allowed_hosts}
+
+            if scheme == "file":
+                return bool(self.allow_file_scheme and not parsed.netloc)
+            if scheme == "http":
+                if not (self.allow_insecure_local and hostname in LOOPBACK_HOSTS and hostname in allowed_lower):
+                    return False
+            elif scheme != "https":
                 return False
 
-            allowed_lower = {h.lower() for h in self.allowed_hosts}
-            return hostname in allowed_lower
+            if not hostname or hostname not in allowed_lower:
+                return False
+            if self._using_default_hosts and hostname in {"github.com", "raw.githubusercontent.com"}:
+                return parsed.path.lower().startswith(PINNED_GITHUB_PREFIX)
+            return True
         except Exception:
             return False
 
     def fetch_manifest(self) -> Result[PackManifest]:
-        """Fetch and deserialize remote regional pack manifest catalog.
-
-        Returns:
-            Result[PackManifest] on success, or Result.fail with error details.
-        """
+        """Fetch and deserialize remote regional pack manifest catalog."""
         if not self._is_host_allowed(self.manifest_url):
-            parsed = urllib.parse.urlparse(self.manifest_url)
-            host = parsed.hostname or "unknown"
+            host = urllib.parse.urlparse(self.manifest_url).hostname or "unknown"
             return Result.fail(
                 code="HOST_NOT_ALLOWED",
                 message=f"Host '{host}' is not in allowed hosts allowlist: {self.allowed_hosts}",
@@ -165,38 +234,32 @@ class PackClient:
         try:
             parsed = urllib.parse.urlparse(self.manifest_url)
             if parsed.scheme == "file":
-                file_path = urllib.request.url2pathname(parsed.path)
-                data = Path(file_path).read_bytes()
+                data = Path(urllib.request.url2pathname(parsed.path)).read_bytes()
+                if len(data) > MAX_MANIFEST_BYTES:
+                    raise ValueError(f"Manifest exceeds {MAX_MANIFEST_BYTES} bytes")
             else:
                 req = urllib.request.Request(
                     self.manifest_url,
                     headers={"User-Agent": "MeshScout-PackClient/1.0"},
                 )
                 with self._open(req) as resp:
-                    data = resp.read()
+                    data = _read_bounded_stream(resp, MAX_MANIFEST_BYTES, "Manifest")
 
-            manifest = PackManifest.from_json(data.decode("utf-8"))
-            return Result.success(manifest)
+            if self.expected_manifest_sha256:
+                actual_hash = hashlib.sha256(data).hexdigest().lower()
+                if actual_hash != self.expected_manifest_sha256:
+                    return Result.fail(
+                        code="MANIFEST_HASH_MISMATCH",
+                        message=f"Manifest SHA-256 mismatch: expected {self.expected_manifest_sha256}, got {actual_hash}",
+                    )
+            return Result.success(PackManifest.from_json(data.decode("utf-8")))
         except urllib.error.HTTPError as http_err:
             try:
                 if http_err.code == 403 and "unallowed host" in str(http_err).lower():
-                    return Result.fail(
-                        code="HOST_NOT_ALLOWED",
-                        message=f"Redirect blocked: {http_err}",
-                    )
-                local_candidates = [
-                    Path(__file__).resolve().parent.parent / "data" / "packs" / "manifest.json",
-                    Path(__file__).resolve().parent.parent.parent.parent / "packs" / "manifest.json",
-                    Path.cwd() / "packs" / "manifest.json",
-                    Path.cwd() / "MeshScout" / "packs" / "manifest.json",
-                ]
-                for cand in local_candidates:
-                    if cand.is_file():
-                        try:
-                            manifest = PackManifest.from_json(cand.read_text(encoding="utf-8"))
-                            return Result.success(manifest)
-                        except Exception:
-                            pass
+                    return Result.fail(code="HOST_NOT_ALLOWED", message=f"Redirect blocked: {http_err}")
+                fallback = _load_local_manifest_fallback()
+                if fallback is not None:
+                    return Result.success(fallback)
                 return Result.fail(
                     code="MANIFEST_FETCH_ERROR",
                     message=f"HTTP error fetching manifest from {self.manifest_url}: {http_err}",
@@ -204,19 +267,9 @@ class PackClient:
             finally:
                 http_err.close()
         except urllib.error.URLError as err:
-            local_candidates = [
-                Path(__file__).resolve().parent.parent / "data" / "packs" / "manifest.json",
-                Path(__file__).resolve().parent.parent.parent.parent / "packs" / "manifest.json",
-                Path.cwd() / "packs" / "manifest.json",
-                Path.cwd() / "MeshScout" / "packs" / "manifest.json",
-            ]
-            for cand in local_candidates:
-                if cand.is_file():
-                    try:
-                        manifest = PackManifest.from_json(cand.read_text(encoding="utf-8"))
-                        return Result.success(manifest)
-                    except Exception:
-                        pass
+            fallback = _load_local_manifest_fallback()
+            if fallback is not None:
+                return Result.success(fallback)
             return Result.fail(
                 code="MANIFEST_FETCH_ERROR",
                 message=f"Network error fetching manifest from {self.manifest_url}: {err}",
@@ -227,167 +280,96 @@ class PackClient:
                 message=f"Failed to parse pack manifest from {self.manifest_url}: {exc}",
             )
 
+    def _download_to_temp(self, pack_url: str, tmp_path: Path) -> None:
+        """Stream pack archive bytes into `tmp_path` within bounded byte limits."""
+        parsed_url = urllib.parse.urlparse(pack_url)
+        if parsed_url.scheme == "file":
+            src_path = Path(urllib.request.url2pathname(parsed_url.path))
+            if src_path.stat().st_size > MAX_PACK_BYTES:
+                raise ValueError(f"Pack archive exceeds {MAX_PACK_BYTES} bytes")
+            shutil.copyfile(src_path, tmp_path)
+            return
+        req = urllib.request.Request(pack_url, headers={"User-Agent": "MeshScout-PackClient/1.0"})
+        written = 0
+        with self._open(req) as resp, open(tmp_path, "wb") as f_out:
+            while chunk := resp.read(65536):
+                written += len(chunk)
+                if written > MAX_PACK_BYTES:
+                    raise ValueError(f"Pack archive exceeds maximum size ({MAX_PACK_BYTES} bytes)")
+                f_out.write(chunk)
+
     def download_pack(
         self,
         pack_info: RegionPackInfo,
         dest_dir: Optional[Path] = None,
     ) -> Result[Path]:
-        """Download regional pack archive and verify SHA-256 cryptographic digest.
+        """Download regional pack archive and verify SHA-256 cryptographic digest."""
+        target_dir = Path(dest_dir) if dest_dir is not None else self.cache_dir
+        try:
+            dest_file = _resolve_pack_dest(pack_info, target_dir)
+        except ValueError as exc:
+            return Result.fail(code="INVALID_PACK_IDENTIFIER", message=str(exc))
 
-        Args:
-            pack_info: RegionPackInfo metadata descriptor.
-            dest_dir: Optional destination directory (defaults to self.cache_dir).
-
-        Returns:
-            Result[Path] pointing to the validated downloaded file, or Result.fail.
-        """
         if not pack_info.url:
-            filename = f"{pack_info.pack_id}-{pack_info.pack_version}.sqlite.gz"
-            local_candidates = [
-                Path(__file__).resolve().parent.parent / "data" / "packs" / filename,
-                Path(__file__).resolve().parent.parent.parent.parent / "packs" / filename,
-                Path.cwd() / "packs" / filename,
-                Path.cwd() / "MeshScout" / "packs" / filename,
-            ]
-            for cand in local_candidates:
-                if cand.is_file() and compute_sha256(cand).lower() == pack_info.sha256.lower():
-                    return Result.success(cand)
+            fallback = _find_local_pack_fallback(dest_file.name, pack_info.sha256)
+            if fallback is not None:
+                return Result.success(fallback)
             return Result.fail(
                 code="PACK_URL_MISSING",
                 message=f"Pack '{pack_info.pack_id}' does not specify a download URL and was not found in local packs.",
             )
 
         if not self._is_host_allowed(pack_info.url):
-            parsed = urllib.parse.urlparse(pack_info.url)
-            host = parsed.hostname or "unknown"
+            host = urllib.parse.urlparse(pack_info.url).hostname or "unknown"
             return Result.fail(
                 code="HOST_NOT_ALLOWED",
                 message=f"Host '{host}' is not in allowed hosts allowlist: {self.allowed_hosts}",
             )
 
-        target_dir = Path(dest_dir) if dest_dir is not None else self.cache_dir
         target_dir.mkdir(parents=True, exist_ok=True)
-
-        parsed_url = urllib.parse.urlparse(pack_info.url)
-        raw_filename = Path(parsed_url.path).name
-        filename = (
-            raw_filename
-            if raw_filename.endswith(".sqlite.gz")
-            else f"{pack_info.pack_id}-{pack_info.pack_version}.sqlite.gz"
-        )
-        dest_file = target_dir / filename
-
-        # Cache hit check with SHA-256 validation
         if dest_file.exists() and dest_file.stat().st_size > 0:
             if compute_sha256(dest_file).lower() == pack_info.sha256.lower():
                 return Result.success(dest_file)
 
-        # Download to a temporary file in target directory
-        tmp_fd, tmp_str_path = tempfile.mkstemp(
-            prefix="ms_pack_",
-            suffix=".tmp",
-            dir=str(target_dir),
-        )
+        tmp_fd, tmp_str_path = tempfile.mkstemp(prefix="ms_pack_", suffix=".tmp", dir=str(target_dir))
         os.close(tmp_fd)
         tmp_path = Path(tmp_str_path)
 
         try:
-            if parsed_url.scheme == "file":
-                src_path = Path(urllib.request.url2pathname(parsed_url.path))
-                shutil.copyfile(src_path, tmp_path)
-            else:
-                req = urllib.request.Request(
-                    pack_info.url,
-                    headers={"User-Agent": "MeshScout-PackClient/1.0"},
-                )
-                with self._open(req) as resp:
-                    with open(tmp_path, "wb") as f_out:
-                        while chunk := resp.read(65536):
-                            f_out.write(chunk)
-
-            # Cryptographic SHA-256 verification
+            self._download_to_temp(pack_info.url, tmp_path)
             actual_sha256 = compute_sha256(tmp_path)
             if actual_sha256.lower() != pack_info.sha256.strip().lower():
-                if tmp_path.exists():
-                    try:
-                        tmp_path.unlink()
-                    except OSError:
-                        pass
                 return Result.fail(
                     code="PACK_HASH_MISMATCH",
-                    message=(
-                        f"SHA-256 digest mismatch for {filename}: "
-                        f"expected {pack_info.sha256}, got {actual_sha256}"
-                    ),
+                    message=f"SHA-256 digest mismatch for {dest_file.name}: expected {pack_info.sha256}, got {actual_sha256}",
                 )
-
-            # Promote temporary file to destination
             if dest_file.exists():
-                try:
-                    dest_file.unlink()
-                except OSError:
-                    pass
+                dest_file.unlink(missing_ok=True)
             shutil.move(str(tmp_path), str(dest_file))
             return Result.success(dest_file)
-
         except urllib.error.HTTPError as http_err:
             try:
-                if tmp_path.exists():
-                    try:
-                        tmp_path.unlink()
-                    except OSError:
-                        pass
                 if http_err.code == 403 and "unallowed host" in str(http_err).lower():
-                    return Result.fail(
-                        code="HOST_NOT_ALLOWED",
-                        message=f"Redirect blocked: {http_err}",
-                    )
-                # Fall back to local bundled pack archive if remote fetch failed
-                local_candidates = [
-                    Path(__file__).resolve().parent.parent / "data" / "packs" / filename,
-                    Path(__file__).resolve().parent.parent.parent.parent / "packs" / filename,
-                    Path.cwd() / "packs" / filename,
-                    Path.cwd() / "MeshScout" / "packs" / filename,
-                ]
-                for cand in local_candidates:
-                    if cand.is_file() and compute_sha256(cand).lower() == pack_info.sha256.lower():
-                        return Result.success(cand)
-                return Result.fail(
-                    code="PACK_DOWNLOAD_ERROR",
-                    message=f"HTTP error downloading {pack_info.url}: {http_err}",
-                )
+                    return Result.fail(code="HOST_NOT_ALLOWED", message=f"Redirect blocked: {http_err}")
+                fallback = _find_local_pack_fallback(dest_file.name, pack_info.sha256)
+                if fallback is not None:
+                    return Result.success(fallback)
+                return Result.fail(code="PACK_DOWNLOAD_ERROR", message=f"HTTP error downloading {pack_info.url}: {http_err}")
             finally:
                 http_err.close()
         except urllib.error.URLError as url_err:
-            if tmp_path.exists():
-                try:
-                    tmp_path.unlink()
-                except OSError:
-                    pass
-            # Fall back to local bundled pack archive if remote fetch failed
-            local_candidates = [
-                Path(__file__).resolve().parent.parent / "data" / "packs" / filename,
-                Path(__file__).resolve().parent.parent.parent.parent / "packs" / filename,
-                Path.cwd() / "packs" / filename,
-                Path.cwd() / "MeshScout" / "packs" / filename,
-            ]
-            for cand in local_candidates:
-                if cand.is_file() and compute_sha256(cand).lower() == pack_info.sha256.lower():
-                    return Result.success(cand)
-            return Result.fail(
-                code="PACK_DOWNLOAD_ERROR",
-                message=f"Network error downloading {pack_info.url}: {url_err}",
-            )
+            fallback = _find_local_pack_fallback(dest_file.name, pack_info.sha256)
+            if fallback is not None:
+                return Result.success(fallback)
+            return Result.fail(code="PACK_DOWNLOAD_ERROR", message=f"Network error downloading {pack_info.url}: {url_err}")
         except Exception as exc:
+            return Result.fail(code="PACK_DOWNLOAD_ERROR", message=f"Failed to download pack archive {pack_info.url}: {exc}")
+        finally:
             if tmp_path.exists():
                 try:
                     tmp_path.unlink()
                 except OSError:
                     pass
-            return Result.fail(
-                code="PACK_DOWNLOAD_ERROR",
-                message=f"Failed to download pack archive {pack_info.url}: {exc}",
-            )
 
     def install_pack(
         self,

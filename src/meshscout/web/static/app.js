@@ -87,8 +87,8 @@
     leafletMqttMarkers: [],
     civicTowers: [],
     leafletTowerMarkers: [],
-    distanceUnit: localStorage.getItem("meshscout_distance_unit") || "mi",
-    sidebarCollapsed: localStorage.getItem("meshscout_sidebar_collapsed") === "true",
+    distanceUnit: (typeof localStorage !== "undefined" && localStorage.getItem("meshscout_distance_unit")) || "mi",
+    sidebarCollapsed: typeof localStorage !== "undefined" && localStorage.getItem("meshscout_sidebar_collapsed") === "true",
     whatIfSiteIds: [],
     adHocPins: [],
     isDropPinMode: false,
@@ -918,7 +918,7 @@
           <h4 class="tower-popup-title">${escapeHtml(site.name || site.site_id)}</h4>
           <div class="tower-popup-badges">
             <span class="tower-type-pill" style="color:var(--accent-cyan);">${escapeHtml(site.site_type || "Site")}</span>
-            <span class="tower-tier-badge badge-friction-tier-1">[${statusUpper}]</span>
+            <span class="tower-tier-badge badge-friction-tier-1">[${escapeHtml(statusUpper)}]</span>
             ${archetypeBadge}
             ${isNodeA ? `<span class="badge-endpoint" style="color:#25d085;font-weight:800;">[NODE A]</span>` : ""}
             ${isNodeB ? `<span class="badge-endpoint" style="color:#00e5ff;font-weight:800;">[NODE B]</span>` : ""}
@@ -6563,10 +6563,12 @@
     if (modal) modal.style.display = "none";
   }
 
-  window.openLandownerModal = openLandownerModal;
-  window.closeLandownerModal = closeLandownerModal;
-  window.openSolarModal = openSolarModal;
-  window.closeSolarModal = closeSolarModal;
+  if (typeof window !== "undefined") {
+    window.openLandownerModal = openLandownerModal;
+    window.closeLandownerModal = closeLandownerModal;
+    window.openSolarModal = openSolarModal;
+    window.closeSolarModal = closeSolarModal;
+  }
 
   // ==========================================================================
   // REGION & COUNTY SWITCHER, SOLAR SIMULATOR & WARDRIVE CALIBRATION CONTROLLERS
@@ -6643,11 +6645,11 @@
 
     const subKeys = Object.keys(stObj.subregions);
     const opts = [];
-    opts.push(`<option value="">All ${stateCode} Regions</option>`);
+    opts.push(`<option value="">All ${escapeHtml(stateCode)} Regions</option>`);
     for (const key of subKeys) {
       const sub = stObj.subregions[key];
       const selected = (key === stObj.default_subregion) ? "selected" : "";
-      opts.push(`<option value="${sub.name}" ${selected}>${escapeHtml(sub.name)} County</option>`);
+      opts.push(`<option value="${escapeHtml(sub.name)}" ${selected}>${escapeHtml(sub.name)} County</option>`);
     }
     countySel.innerHTML = opts.join("");
   }
@@ -7499,12 +7501,41 @@
     }
   }
 
-  function renderProvisioningPayload(payload) {
-    if (!payload) return;
-    const qrSvg = qs("#prov-qr-svg");
-    if (qrSvg) {
-      qrSvg.innerHTML = payload.inline_svg_qr || generatePlaceholderQrSvg(payload.raw_url_or_text || "MESHSCOUT");
+  function sanitizeQrSvg(svgStr) {
+    if (!svgStr || typeof svgStr !== "string" || typeof DOMParser === "undefined") return "";
+    try {
+      const doc = new DOMParser().parseFromString(svgStr, "image/svg+xml");
+      if (doc.querySelector("parsererror")) return "";
+      const root = doc.documentElement;
+      if (!root || root.tagName.toLowerCase() !== "svg") return "";
+      const allowedAttrs = new Set(["xmlns", "viewbox", "width", "height", "x", "y", "d", "fill", "shape-rendering", "style"]);
+      const walk = (el) => {
+        const tag = el.tagName.toLowerCase();
+        if (tag !== "svg" && tag !== "rect" && tag !== "path") return false;
+        for (const attr of Array.from(el.attributes)) {
+          if (!allowedAttrs.has(attr.name.toLowerCase())) return false;
+          if (/javascript:|url\s*\(|expression\s*\(/i.test(attr.value)) return false;
+        }
+        return Array.from(el.children).every(walk);
+      };
+      if (!walk(root)) return "";
+      return new XMLSerializer().serializeToString(root);
+    } catch (_err) {
+      return "";
     }
+  }
+
+  function renderQrSvgIntoContainer(payload) {
+    const qrSvg = qs("#prov-qr-svg");
+    if (!qrSvg) return;
+    const safeSvg = sanitizeQrSvg(payload.inline_svg_qr);
+    qrSvg.innerHTML = safeSvg || generatePlaceholderQrSvg(payload.raw_url_or_text || "MESHSCOUT");
+  }
+
+  function renderProvisioningPayload(rawPayload) {
+    if (!rawPayload) return;
+    const payload = (rawPayload.payload && typeof rawPayload.payload === "object") ? rawPayload.payload : rawPayload;
+    renderQrSvgIntoContainer(payload);
 
     const caption = qs("#prov-qr-label");
     if (caption) {
@@ -8050,6 +8081,15 @@
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   }
 
+  function formatPackMetaHtml(pack, sizePrefix) {
+    const ver = pack.pack_version || "1.0.0";
+    const countVal = pack.site_count != null ? pack.site_count : (pack.row_count != null ? pack.row_count : 0);
+    const rowCount = `${escapeHtml(countVal)} sites`;
+    const sizeVal = pack.size_bytes != null && pack.size_bytes > 0 ? formatPackSizeStr(pack.size_bytes) : "";
+    const sizeStr = sizeVal ? `${escapeHtml(sizePrefix)}: ${escapeHtml(sizeVal)}` : "";
+    return [ver ? `v${escapeHtml(ver)}` : "", rowCount, sizeStr].filter(Boolean).join(" &bull; ");
+  }
+
   async function fetchAndRenderPacks() {
     const installedEl = qs("#installed-packs-list");
     const availableEl = qs("#available-packs-list");
@@ -8088,12 +8128,7 @@
             .map((pack) => {
               const packId = pack.pack_id || `towers-${(pack.region_code || "region").toLowerCase()}`;
               const reg = pack.region_code || packId;
-              const ver = pack.pack_version || "1.0.0";
-              const countVal = pack.site_count != null ? pack.site_count : (pack.row_count != null ? pack.row_count : 0);
-              const rowCount = `${countVal} sites`;
-              const sizeVal = pack.size_bytes != null && pack.size_bytes > 0 ? formatPackSizeStr(pack.size_bytes) : "";
-              const sizeStr = sizeVal ? `Archive: ${sizeVal}` : "";
-              const metaParts = [ver ? `v${ver}` : "", rowCount, sizeStr].filter(Boolean).join(" &bull; ");
+              const metaParts = formatPackMetaHtml(pack, "Archive");
               const licenses = extractPackLicenses(pack);
               const licenseBadges = renderPackLicenseChips(licenses);
               const boundsJson = pack.bounds ? escapeHtml(JSON.stringify(pack.bounds)) : "";
@@ -8146,12 +8181,7 @@
               .map((pack) => {
                 const packId = pack.pack_id || `towers-${(pack.region_code || "region").toLowerCase()}`;
                 const reg = pack.region_code || packId;
-                const ver = pack.pack_version || "1.0.0";
-                const countVal = pack.site_count != null ? pack.site_count : (pack.row_count != null ? pack.row_count : 0);
-                const rowCount = `${countVal} sites`;
-                const sizeVal = pack.size_bytes != null && pack.size_bytes > 0 ? formatPackSizeStr(pack.size_bytes) : "";
-                const sizeStr = sizeVal ? `Size: ${sizeVal}` : "";
-                const metaParts = [ver ? `v${ver}` : "", rowCount, sizeStr].filter(Boolean).join(" &bull; ");
+                const metaParts = formatPackMetaHtml(pack, "Size");
                 const licenses = extractPackLicenses(pack);
                 const licenseBadges = renderPackLicenseChips(licenses);
 
@@ -9626,9 +9656,20 @@
     }
   }
 
-  document.addEventListener("DOMContentLoaded", async () => {
-    bindEvents();
-    await bootstrapWorkbench();
-    checkFirstRunTutorial();
-  });
+  if (typeof document !== "undefined" && document.addEventListener) {
+    document.addEventListener("DOMContentLoaded", async () => {
+      bindEvents();
+      await bootstrapWorkbench();
+      checkFirstRunTutorial();
+    });
+  }
+
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = {
+      escapeHtml,
+      formatPackMetaHtml,
+      formatPackSizeStr,
+      sanitizeQrSvg,
+    };
+  }
 })();

@@ -1941,12 +1941,13 @@ def test_workbench_ui_mast_height_sliders(client: TestClient) -> None:
 
 
 def test_viewshed_concurrency_semaphore() -> None:
-    """Verify _VIEWSHED_SEMAPHORE is configured with concurrency limit of 2 (TASK-1119)."""
+    """Verify _get_viewshed_semaphore returns an asyncio.Semaphore with concurrency limit of 2 (TASK-1119)."""
     import asyncio
-    from meshscout.web.app import _VIEWSHED_SEMAPHORE
+    from meshscout.web.app import _get_viewshed_semaphore
 
-    assert isinstance(_VIEWSHED_SEMAPHORE, asyncio.Semaphore)
-    assert _VIEWSHED_SEMAPHORE._value == 2
+    sem = _get_viewshed_semaphore()
+    assert isinstance(sem, asyncio.Semaphore)
+    assert sem._value == 2
 
 
 def test_workbench_ui_landowner_and_solar_autonomy_modals(client: TestClient) -> None:

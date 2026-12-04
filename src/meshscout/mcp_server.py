@@ -677,6 +677,27 @@ def generate_landowner_brief(
     }
 
 
+def _resolve_mcp_field_kit_dir(output_dir: Optional[str]) -> Path:
+    """Resolve and confine MCP field-kit output_dir to approved staging roots."""
+    from meshscout.adapters.drives import list_removable_drives
+
+    default_dir = Path.home() / ".meshscout" / "field-kit"
+    if not output_dir:
+        return default_dir
+
+    candidate = Path(output_dir).resolve()
+    approved_roots = [default_dir.resolve()]
+    for drv in list_removable_drives():
+        if drv.get("path"):
+            approved_roots.append(Path(drv["path"]).resolve())
+
+    if not any(candidate.is_relative_to(root) for root in approved_roots):
+        raise ValueError(
+            "output_dir must reside under ~/.meshscout/field-kit or a mounted removable drive."
+        )
+    return candidate
+
+
 def stage_offline_field_kit(
     state: str = "VT",
     output_dir: Optional[str] = None,
@@ -689,7 +710,13 @@ def stage_offline_field_kit(
     """Stage a turnkey offline cartography field kit or calculate dry-run storage estimates."""
     from meshscout.core.staging import stage_offline_region
 
-    out_dir = Path(output_dir) if output_dir else Path.home() / ".meshscout" / "field-kit"
+    if min_zoom < 0 or max_zoom > 18 or min_zoom > max_zoom:
+        return {"ok": False, "error": "Invalid zoom range (must satisfy 0 <= min_zoom <= max_zoom <= 18)"}
+    try:
+        out_dir = _resolve_mcp_field_kit_dir(output_dir)
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}
+
     res = stage_offline_region(
         state_code=state,
         output_dir=out_dir,
@@ -1453,10 +1480,6 @@ MCP_TOOLS_MANIFEST: List[Dict[str, Any]] = [
                     "default": False,
                     "description": "Whether to query the remote manifest for available uninstalled packs",
                 },
-                "db_path": {
-                    "type": "string",
-                    "description": "Optional path to tower registry database",
-                },
             },
         },
     },
@@ -1815,13 +1838,17 @@ class MeshScoutMCPServer:
         }
 
     def _dispatch_manage_living_mesh_state(self, **kwargs: Any) -> Dict[str, Any]:
-        if "db_path" not in kwargs and self.db_path is not None:
+        if self.db_path is not None:
             kwargs["db_path"] = self.db_path
+        else:
+            kwargs.pop("db_path", None)
         return manage_living_mesh_state(**kwargs)
 
     def _dispatch_list_region_packs(self, **kwargs: Any) -> Dict[str, Any]:
-        if "db_path" not in kwargs and self.db_path is not None:
+        if self.db_path is not None:
             kwargs["db_path"] = self.db_path
+        else:
+            kwargs.pop("db_path", None)
         return list_region_packs(**kwargs)
 
     def handle_request(self, request: Any) -> Optional[Any]:

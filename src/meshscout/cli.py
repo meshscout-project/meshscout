@@ -978,6 +978,21 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _build_cli_pack_client(args: Any) -> Any:
+    """Construct PackClient for CLI regions/packs commands, permitting explicit local loopback manifests."""
+    import urllib.parse
+    from meshscout.adapters.pack_client import DEFAULT_ALLOWED_HOSTS, DEFAULT_MANIFEST_URL, PackClient
+
+    explicit_manifest = getattr(args, "manifest_url", None)
+    manifest_url = explicit_manifest or DEFAULT_MANIFEST_URL
+    client_allowed = None
+    if explicit_manifest:
+        parsed_host = (urllib.parse.urlparse(explicit_manifest).hostname or "").lower()
+        if parsed_host in {"127.0.0.1", "localhost", "::1"}:
+            client_allowed = [*DEFAULT_ALLOWED_HOSTS, parsed_host]
+    return PackClient(manifest_url=manifest_url, allowed_hosts=client_allowed)
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     """CLI entrypoint returning POSIX exit code (0 for success, non-zero for error)."""
     parser = build_parser()
@@ -1489,13 +1504,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             cache.close()
 
     if args.command == "regions" or (args.command == "packs" and getattr(args, "packs_action", None) != "build"):
-        from meshscout.adapters.pack_client import DEFAULT_MANIFEST_URL, PackClient
         from meshscout.core.packs import list_installed_packs, uninstall_region_pack
         from meshscout.core.tower_registry import UnifiedTowerRegistry
 
         action = getattr(args, "regions_action", None) or getattr(args, "packs_action", None)
-        manifest_url = getattr(args, "manifest_url", None) or DEFAULT_MANIFEST_URL
-        client = PackClient(manifest_url=manifest_url)
+        client = _build_cli_pack_client(args)
         registry = UnifiedTowerRegistry(db_path=args.db_path)
         try:
             if action == "list":
