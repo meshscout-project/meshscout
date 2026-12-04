@@ -4,10 +4,21 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-blue)](https://www.python.org/downloads/)
 
-MeshScout is an offline-first high-site, tower catalog, and topology planning engine for LoRa, Meshtastic, and MeshCore disaster networks across North America.
-It identifies line-of-sight relays, visualizes terrain-masked viewsheds, tracks commercial and civic structures, and determines optimal repeater placements to bridge mountain terrain RF shadows.
+MeshScout is an offline-first tower catalog, line-of-sight analyzer, and network planner for LoRa, Meshtastic, and MeshCore radios across North America.
+It checks whether hilltop repeaters can reach valleys, flags one-way "alligator" handheld links, and generates deployment reports before anyone climbs a tower.
 
 ![MeshScout Interactive Web Workbench](assets/meshscout-workbench.png)
+
+## In Plain English: What MeshScout Does
+
+Building a community or emergency mesh network involves guesswork if you cannot test radio paths first.
+MeshScout models real terrain, antennas, solar survival, and regional power rules locally on your machine:
+
+- **Find Working Repeater Sites**: Scores civic buildings, mountains, and registered towers for two-way valley coverage without cloud GIS accounts.
+- **Catch "Alligator" One-Way Links**: Flags repeaters whose strong downlink reaches pocket radios that are too weak to transmit back (`hear_only_alligator`).
+- **Load Real Tower Packs Offline**: Downloads compressed SQLite tower databases for 65 North American jurisdictions with SHA-256 checksum checks.
+- **Run Locally or Share with a Club**: Launches a private desktop workbench on your laptop or a read-only community portal behind HTTPS.
+- **Integrate with AI Assistants**: Exposes an MCP server (`stdio` and `sse`) so AI tools can run link budgets and generate landowner briefs.
 
 ## Architecture: Functional Core and Imperative Shell
 
@@ -90,11 +101,12 @@ meshscout packs install VT NH NY CA_QC
 meshscout towers ingest fcc_asr --input data/fcc.zip --region VT
 meshscout towers ingest ised_sms --input data/ised.csv --region CA_QC
 
-# Run the complete test suite
-pytest tests -v
+# Run the parallel Python test suite
+pytest tests -n auto --timeout=60 -q
 
-# Start the MeshScout Model Context Protocol (MCP) server
-meshscout mcp --stdio
+# Start the MeshScout Model Context Protocol (MCP) server over stdio or HTTP SSE
+meshscout mcp --transport stdio
+meshscout mcp --transport sse --host 127.0.0.1 --port 8000
 ```
 
 ### Dual-Mode Link Budgets and Client Uplink Reachability
@@ -123,10 +135,18 @@ meshscout reach --lat 44.4900 --lon -73.1100 --client-preset SENSECAP_T1000E --c
 
 ### Model Context Protocol (MCP) Interface
 
-MeshScout provides a Day-0 compliant JSON-RPC 2.0 MCP server exposing:
+MeshScout provides a Day-0 compliant JSON-RPC 2.0 MCP server supporting both `stdio` and `sse` transports (see [docs/mcp_clients.md](docs/mcp_clients.md)):
 - **16 Tools**: `scout_repeater_sites`, `evaluate_link_budget`, `inspect_site_feasibility`, `advise_node_role_and_airtime`, `recommend_backhaul_architecture`, `provision_node_radio`, `simulate_winter_solar_survival`, `analyze_mesh_coverage_gaps`, `calibrate_empirical_clutter`, `generate_landowner_brief`, `stage_offline_field_kit`, `manage_living_mesh_state`, `advise_eirp`, `list_region_packs`, `evaluate_backbone_resilience`, `plan_tiered_rf_fabric`.
 - **8 Resources**: `meshscout://sites/all`, `meshscout://presets/hardware`, `meshscout://presets/protocols`, `meshscout://state/living-mesh`, `meshscout://fixtures/vt_counties`, `meshscout://presets/site-architectures`, `meshscout://regulatory/north-america`, `meshscout://packs/installed`.
 - **3 Prompts**: `design_regional_emergency_backbone`, `audit_channel_contention`, `prepare_selectboard_pitch`.
+
+## Deployment Modes and Security Boundaries
+
+MeshScout supports both single-user offline use and authenticated club portals (see [docs/deployment.md](docs/deployment.md)):
+
+- **Desktop Offline Mode (`127.0.0.1`)**: Stores state in `~/.meshscout/mesh_state.db`. Enforces `Host` and `Origin` checks, workspace path containment, query caps, and body size limits.
+- **Hosted Community Mode (`MESHSCOUT_HOSTED_MODE=1`)**: Allows public read-only RF queries. Mutating routes require `MESHSCOUT_CLUB_TOKEN` via `X-Club-Token` or Bearer auth. Includes a rootless Docker Compose bundle running as non-root user `meshscout`.
+- **Pack and Feed Guards**: `PackClient` enforces HTTPS origin and redirect validation, zip-slip extraction protection, and stream byte ceilings alongside bounded MQTT telemetry ingestion.
 
 ## Regional Tower Packs Pipeline
 
@@ -170,3 +190,31 @@ MeshScout and StigmeRig build upon foundational concepts across biology, distrib
 - **Task Queue Architecture**: Adapted from the Open Engine pattern popularized by Nate B Jones.
 - **Multi-Agent Swarm Topologies**: Informed by OpenRig research from Marcus Schwarz (`@mvschwarz`) and Mike (`@FeralMachine`).
 - **Context Boundaries**: Influenced by Jake Van Clief's Interpretable Context Model (ICM).
+
+## Development, Testing, and AI Workflows
+
+Run the fast Python suite, coverage gate, Node 24 frontend security tests, and README parity check before submitting changes:
+
+```bash
+# Fast parallel Python test suite
+pytest tests -n auto --timeout=60 -q
+
+# Zero-dependency Python 3.12 coverage floor (>= 85%)
+python scripts/check_coverage.py --min-pct 85.0 --pytest-args tests -q
+
+# Zero-dependency Node 24 frontend static security tests
+node --test tests/test_app_js_security.mjs
+
+# Verify README scorecard parity against live MCP & region catalogs
+python scripts/check_scorecard_parity.py
+```
+
+AI coding agents coordinating through StigmeRig follow the workflow in [AGENTS.md](AGENTS.md):
+
+```bash
+stigmerig guide --tier L1
+stigmerig install --pack all --apply
+stigmerig init --check
+stigmerig traps scan . --baseline stigmerig.traps.baseline.json
+stigmerig secrets scan --staged
+```
