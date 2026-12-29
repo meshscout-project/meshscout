@@ -17,7 +17,7 @@ import re
 import shutil
 import sqlite3
 from typing import Any, Callable, Dict, Generator, List, Optional, Sequence, Tuple, Union
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from meshscout.core.contracts import (
     Coordinate,
@@ -950,7 +950,7 @@ class LivingMeshRegistry:
                     imported_count += 1
                 conn.commit()
             return Result.success(imported_count)
-        except Exception as exc:
+        except (OSError, sqlite3.Error, ValueError, TypeError, KeyError, ValidationError) as exc:
             return Result.fail(
                 code="SNAPSHOT_IMPORT_ERROR",
                 message=f"Failed to import snapshot: {exc}",

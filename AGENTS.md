@@ -1,4 +1,6 @@
-# AGENTS
+# MeshScout — Project AGENTS
+
+This project inherits universal rules from `../AGENTS.md`. Read `INVARIANTS.md` and `CONTEXT.md` before claiming or implementing tasks.
 
 <!-- stigmerig:begin sha256=b427d4e4bbf89fa8 -->
 ## Autonomous Operation Invariants

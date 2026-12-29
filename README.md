@@ -24,7 +24,7 @@ MeshScout models real terrain, antennas, solar survival, and regional power rule
 
 MeshScout enforces a strict Functional Core and Imperative Shell separation across all modules.
 Every mathematical, propagation, and optimization routine runs without file or network I/O.
-All modules exchange validated Pydantic v2 schemas in WGS84 (`EPSG:4326`) coordinates and `Result[T]` containers.
+All modules exchange frozen Pydantic v2 contracts, envelopes, and `Result[T]` containers in WGS84 (`EPSG:4326`) coordinates.
 
 ### Functional Core Modules (`meshscout.core`)
 
@@ -59,9 +59,11 @@ All modules exchange validated Pydantic v2 schemas in WGS84 (`EPSG:4326`) coordi
 - `generic_osm.py`: Parses offline OpenStreetMap Overpass JSON fixtures for communication towers, water towers, and agricultural silos.
 - `fcc_asr.py` & `fcc_asr_bulk.py`: Ingests FCC Antenna Structure Registration (ASR) bulk archives and high-power 850/900 MHz emitter records.
 - `ised_sms.py`: Ingests Canadian Innovation, Science and Economic Development (ISED) Spectrum Management System tower databases.
+- `_fcc_row_parser.py`, `_ised_row_parser.py`, `_mqtt_packet_parser.py`, `_civic_feature_parser.py`: L2 streaming parsers for FCC, ISED, MQTT telemetry, and Overpass civic records.
 - `geocoder.py`: Resolves ZIP codes, towns, and coordinates with 200-meter privacy grid snapping and Maidenhead locators.
 - `reporting.py`: Exports RFC 7946 GeoJSON payloads, Markdown dossiers, 1-page Landowner Pitch Sheets, and portable HTML reports.
-- `web/app.py`: Serves the cloud-ready FastAPI REST API, region management, pack downloads, interactive split-pane map, and SVG Fresnel workbench.
+- `web/app.py` & sub-routers: Serves the FastAPI REST API across four sub-routers (`sites_routes.py`, `rf_routes.py`, `telemetry_routes.py`, `packs_stage_routes.py`).
+- `web/static/modules/*.js`: Five zero-build JS modules power the 4-mode workbench (*Plan & Link*, *Optimize & Fabric*, *Live Mesh*, *Field Ops*). The *RF Profile* drawer stays closed by default, using inline SVG icons (zero emojis). `/api/optimize` and `/api/viewshed/composite` include additive `stage_timing_ms` metadata.
 
 ## Installation
 
@@ -147,6 +149,7 @@ MeshScout supports both single-user offline use and authenticated club portals (
 - **Desktop Offline Mode (`127.0.0.1`)**: Stores state in `~/.meshscout/mesh_state.db`. Enforces `Host` and `Origin` checks, workspace path containment, query caps, and body size limits.
 - **Hosted Community Mode (`MESHSCOUT_HOSTED_MODE=1`)**: Allows public read-only RF queries. Mutating routes require `MESHSCOUT_CLUB_TOKEN` via `X-Club-Token` or Bearer auth. Includes a rootless Docker Compose bundle running as non-root user `meshscout`.
 - **Pack and Feed Guards**: `PackClient` enforces HTTPS origin and redirect validation, zip-slip extraction protection, and stream byte ceilings alongside bounded MQTT telemetry ingestion.
+- **Tile Privacy Boundary**: Offline Vector Map is active by default. Switching to `tile.openstreetmap.org` requires explicit viewport-egress opt-in.
 
 ## Regional Tower Packs Pipeline
 
@@ -207,6 +210,9 @@ node --test tests/test_app_js_security.mjs
 
 # Verify README scorecard parity against live MCP & region catalogs
 python scripts/check_scorecard_parity.py
+
+# Static type and lint checks
+python scripts/check_types_and_lint.py
 ```
 
 AI coding agents coordinating through StigmeRig follow the workflow in [AGENTS.md](AGENTS.md):

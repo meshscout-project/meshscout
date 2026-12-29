@@ -7,6 +7,7 @@ and validation of target field-kit export directories.
 from __future__ import annotations
 
 import ctypes
+import logging
 import os
 from pathlib import Path
 import shutil
@@ -14,6 +15,8 @@ import sys
 from typing import List, Tuple, Union
 
 from pydantic import BaseModel
+
+logger = logging.getLogger(__name__)
 
 
 class RemovableDriveInfo(BaseModel):
@@ -62,10 +65,11 @@ def _list_removable_drives_windows() -> List[RemovableDriveInfo]:
                                 is_removable=True,
                             )
                         )
-                except Exception:
+                except (OSError, ValueError, ctypes.ArgumentError, AttributeError) as exc:
+                    logger.debug("Skipping Windows removable drive %s: %s", drive_str, exc)
                     continue
-    except Exception:
-        pass
+    except (OSError, ctypes.ArgumentError, AttributeError) as exc:
+        logger.debug("Windows removable drive enumeration unavailable: %s", exc)
     return results
 
 
@@ -83,7 +87,8 @@ def _list_removable_drives_darwin() -> List[RemovableDriveInfo]:
             mount_path = str(entry.resolve())
             try:
                 usage = shutil.disk_usage(mount_path)
-            except Exception:
+            except (OSError, ValueError) as exc:
+                logger.debug("Disk usage check skipped for %s: %s", mount_path, exc)
                 continue
             results.append(
                 RemovableDriveInfo(
@@ -96,84 +101,71 @@ def _list_removable_drives_darwin() -> List[RemovableDriveInfo]:
                     is_removable=True,
                 )
             )
-    except Exception:
-        pass
+    except (OSError, ValueError) as exc:
+        logger.debug("macOS removable volume scan skipped: %s", exc)
     return results
+
+
+def _collect_linux_removable_devices() -> set[str]:
+    """Return block device names flagged as removable in /sys/block."""
+    removable_devs: set[str] = set()
+    sys_block = Path("/sys/block")
+    if not sys_block.is_dir():
+        return removable_devs
+    for block in sys_block.iterdir():
+        removable_file = block / "removable"
+        if removable_file.is_file():
+            try:
+                if removable_file.read_text(encoding="utf-8").strip() == "1":
+                    removable_devs.add(block.name)
+            except (OSError, ValueError) as exc:
+                logger.debug("Failed reading removable flag %s: %s", removable_file, exc)
+    return removable_devs
+
+
+def _append_linux_mount(results: List[RemovableDriveInfo], seen_mounts: set[str], dev_path: str, mnt_point: str, fs_type: str, label: str) -> None:
+    """Stat a Linux mount path and append removable drive info on success."""
+    try:
+        usage = shutil.disk_usage(mnt_point)
+        results.append(
+            RemovableDriveInfo(
+                device_id=dev_path,
+                mount_point=mnt_point,
+                volume_label=label,
+                total_bytes=usage.total,
+                free_bytes=usage.free,
+                filesystem=fs_type,
+                is_removable=True,
+            )
+        )
+        seen_mounts.add(mnt_point)
+    except OSError as exc:
+        logger.debug("Skipping Linux mount %s: %s", mnt_point, exc)
 
 
 def _list_removable_drives_linux() -> List[RemovableDriveInfo]:
     results: List[RemovableDriveInfo] = []
     candidate_dirs: List[Path] = []
-    user = os.environ.get("USER", "")
-    if user:
-        candidate_dirs.append(Path(f"/media/{user}"))
-        candidate_dirs.append(Path(f"/run/media/{user}"))
-    candidate_dirs.append(Path("/media"))
-    candidate_dirs.append(Path("/mnt"))
-
-    seen_mounts = set()
+    if user := os.environ.get("USER", ""):
+        candidate_dirs.extend((Path(f"/media/{user}"), Path(f"/run/media/{user}")))
+    candidate_dirs.extend((Path("/media"), Path("/mnt")))
+    seen_mounts: set[str] = set()
     try:
-        removable_devs = set()
-        sys_block = Path("/sys/block")
-        if sys_block.is_dir():
-            for block in sys_block.iterdir():
-                removable_file = block / "removable"
-                if removable_file.is_file():
-                    try:
-                        if removable_file.read_text(encoding="utf-8").strip() == "1":
-                            removable_devs.add(block.name)
-                    except Exception:
-                        pass
-
+        removable_devs = _collect_linux_removable_devices()
         mounts_file = Path("/proc/mounts")
         if mounts_file.is_file():
             with open(mounts_file, "r", encoding="utf-8", errors="ignore") as f:
                 for line in f:
                     parts = line.split()
-                    if len(parts) >= 3:
-                        dev_path, mnt_point, fs_type = parts[0], parts[1], parts[2]
-                        is_rem = any(dev_name in dev_path for dev_name in removable_devs)
-                        if is_rem and mnt_point not in seen_mounts and mnt_point != "/":
-                            try:
-                                usage = shutil.disk_usage(mnt_point)
-                                results.append(
-                                    RemovableDriveInfo(
-                                        device_id=dev_path,
-                                        mount_point=mnt_point,
-                                        volume_label=os.path.basename(mnt_point),
-                                        total_bytes=usage.total,
-                                        free_bytes=usage.free,
-                                        filesystem=fs_type,
-                                        is_removable=True,
-                                    )
-                                )
-                                seen_mounts.add(mnt_point)
-                            except Exception:
-                                pass
-
+                    if len(parts) >= 3 and any(d in parts[0] for d in removable_devs) and parts[1] not in seen_mounts and parts[1] != "/":
+                        _append_linux_mount(results, seen_mounts, parts[0], parts[1], parts[2], os.path.basename(parts[1]))
         for cdir in candidate_dirs:
             if cdir.is_dir():
                 for sub in cdir.iterdir():
-                    sub_str = str(sub)
-                    if sub.is_dir() and sub_str not in seen_mounts:
-                        try:
-                            usage = shutil.disk_usage(sub_str)
-                            results.append(
-                                RemovableDriveInfo(
-                                    device_id=sub_str,
-                                    mount_point=sub_str,
-                                    volume_label=sub.name,
-                                    total_bytes=usage.total,
-                                    free_bytes=usage.free,
-                                    filesystem="unknown",
-                                    is_removable=True,
-                                )
-                            )
-                            seen_mounts.add(sub_str)
-                        except Exception:
-                            pass
-    except Exception:
-        pass
+                    if sub.is_dir() and str(sub) not in seen_mounts:
+                        _append_linux_mount(results, seen_mounts, str(sub), str(sub), "unknown", sub.name)
+    except OSError as exc:
+        logger.debug("Linux removable drive scan skipped: %s", exc)
     return results
 
 
@@ -187,7 +179,8 @@ def list_removable_drives() -> List[RemovableDriveInfo]:
         if sys.platform.startswith("linux"):
             return _list_removable_drives_linux()
         return []
-    except Exception:
+    except (OSError, ValueError) as exc:
+        logger.debug("Removable drive discovery failed: %s", exc)
         return []
 
 

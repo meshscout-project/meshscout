@@ -235,7 +235,7 @@ def parse_wardrive_log(
     if is_json:
         try:
             data = json.loads(clean_text)
-        except Exception as exc:
+        except (json.JSONDecodeError, ValueError, TypeError) as exc:
             return Result.fail(code="PARSE_ERROR", message=f"Malformed JSON in wardrive log: {exc}")
 
         if isinstance(data, list):
@@ -270,7 +270,7 @@ def parse_wardrive_log(
         stream = io.StringIO(clean_text)
         reader = csv.reader(stream)
         raw_rows = [r for r in reader if r and any(cell.strip() for cell in r)]
-    except Exception as exc:
+    except (csv.Error, ValueError, TypeError) as exc:
         return Result.fail(code="PARSE_ERROR", message=f"Malformed CSV in wardrive log: {exc}")
 
     if not raw_rows:
@@ -321,7 +321,7 @@ def parse_wardrive_log(
             pkt = _parse_packet_dict(dict_repr, default_idx=row_idx)
             if pkt is not None:
                 packets.append(pkt)
-        except Exception:
+        except (ValueError, TypeError, KeyError, ValidationError):
             continue
 
     if not packets:

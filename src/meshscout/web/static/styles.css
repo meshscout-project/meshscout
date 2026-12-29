@@ -1653,7 +1653,7 @@ body {
 
 .right-sidebar {
   display: grid;
-  grid-template-rows: auto 1fr;
+  grid-template-rows: auto auto 1fr;
   height: 100%;
   min-height: 0;
   min-width: 0;
@@ -3834,6 +3834,169 @@ body {
 .zoom-pack-btn {
   white-space: nowrap;
 }
+
+/* ============================================================================
+   TASK-1872: 4-CHUNK MODE PILLS, RF PROFILE DRAWER, STAGE BANNER & TILE NOTICE
+   ============================================================================ */
+
+.ms-icon {
+  display: inline-block;
+  vertical-align: -2px;
+  flex-shrink: 0;
+}
+
+/* Collapsible RF Profile Drawer in Command Header */
+.rf-profile-drawer {
+  position: relative;
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-elevated);
+}
+
+.rf-profile-summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 5px 10px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  user-select: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rf-profile-summary::-webkit-details-marker {
+  display: none;
+}
+
+.rf-profile-summary::before {
+  content: "+";
+  color: var(--accent-emerald);
+  font-weight: 800;
+}
+
+.rf-profile-drawer[open] .rf-profile-summary {
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--accent-emerald);
+  background-color: var(--bg-panel);
+}
+
+.rf-profile-drawer[open] .rf-profile-summary::before {
+  content: "-";
+}
+
+.rf-profile-drawer .presets-cluster.header-controls {
+  padding: 8px 10px;
+  background-color: var(--bg-panel);
+}
+
+/* Occupied-Time Progress Banner */
+.stage-progress-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+  background-color: var(--bg-elevated);
+  border-bottom: 1px solid var(--border-accent);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--accent-emerald);
+}
+
+.stage-progress-banner.hidden {
+  display: none;
+}
+
+.stage-progress-dot {
+  width: 7px;
+  height: 7px;
+  background-color: var(--accent-emerald);
+  flex-shrink: 0;
+}
+
+.stage-progress-text {
+  color: var(--text-primary);
+}
+
+/* Viewport-Egress Tile Privacy Notice */
+.tile-privacy-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 5px 10px;
+  margin-top: 4px;
+  background-color: oklch(0.21 0.03 var(--amber-hue));
+  border: 1px solid var(--accent-amber);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-primary);
+}
+
+.tile-privacy-notice.hidden {
+  display: none;
+}
+
+.tile-privacy-text code {
+  color: var(--accent-amber);
+  font-weight: 700;
+}
+
+.tile-privacy-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 4-Chunk Progressive-Disclosure Mode Pills */
+.workbench-mode-pills {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px;
+  padding: 5px;
+  background-color: var(--bg-canvas);
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.mode-pill {
+  background-color: var(--bg-elevated);
+  color: var(--text-muted);
+  border: 1px solid var(--border-subtle);
+  padding: 6px 8px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-align: center;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.mode-pill:hover {
+  color: var(--text-primary);
+  background-color: var(--bg-hover);
+  border-color: var(--border-strong);
+}
+
+.mode-pill.active {
+  background-color: var(--accent-emerald-dim);
+  color: var(--accent-emerald);
+  border-color: var(--border-accent);
+}
+
+.tab-btn.mode-hidden {
+  display: none;
+}
+
 
 
 

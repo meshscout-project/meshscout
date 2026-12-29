@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 from typing import List, Optional, Tuple
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from meshscout.core.contracts import (
     AntennaPattern,
@@ -641,7 +641,7 @@ def evaluate_point_to_point_link(
                 reachability_state=reach_state,
             )
         )
-    except Exception as exc:
+    except (ValueError, TypeError, ZeroDivisionError, OverflowError, ArithmeticError, ValidationError) as exc:
         return Result.fail(
             code="ITM_EVALUATION_ERROR",
             message=f"Failed to evaluate ITM link budget: {exc}",

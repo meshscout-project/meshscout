@@ -13,17 +13,21 @@ from datetime import datetime, timezone
 import gzip
 import hashlib
 import json
+import logging
 from pathlib import Path
 import re
 import shutil
 import sqlite3
 import tempfile
 from typing import Any, Dict, List, Optional, Sequence, Union
+import zlib
 
 from pydantic import BaseModel, Field, field_validator
 
 from meshscout.core.contracts import Result
 from meshscout.core.tower_registry import SCHEMA_VERSION, UnifiedTowerRegistry
+
+logger = logging.getLogger(__name__)
 
 SAFE_PACK_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 SAFE_PACK_VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$")
@@ -366,7 +370,7 @@ def install_region_pack(
         try:
             with gzip.open(p_path, "rb") as gz_in, open(tmp_db_path, "wb") as f_out:
                 shutil.copyfileobj(gz_in, f_out)
-        except Exception as exc:
+        except (OSError, gzip.BadGzipFile, zlib.error, EOFError) as exc:
             return Result.fail(
                 code="PACK_CORRUPT",
                 message=f"Failed to decompress gzip archive {p_path.name}: {exc}",
@@ -423,15 +427,15 @@ def install_region_pack(
         try:
             for item in json.loads(meta_dict["sources"]):
                 sources.append(PackSourceInfo(**item))
-        except Exception:
-            pass
+        except (json.JSONDecodeError, TypeError, ValueError) as exc:
+            logger.warning("Skipping malformed pack sources metadata in %s: %s", p_path.name, exc)
 
     required_hgt_tiles: List[str] = []
     if "required_hgt_tiles" in meta_dict:
         try:
             required_hgt_tiles = json.loads(meta_dict["required_hgt_tiles"])
-        except Exception:
-            pass
+        except (json.JSONDecodeError, TypeError, ValueError) as exc:
+            logger.warning("Skipping malformed HGT tile metadata in %s: %s", p_path.name, exc)
 
     with registry.conn:
         reg_cur = registry.conn.cursor()

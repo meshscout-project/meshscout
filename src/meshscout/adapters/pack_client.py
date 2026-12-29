@@ -78,8 +78,8 @@ class AllowlistRedirectHandler(urllib.request.HTTPRedirectHandler):
             if fp is not None:
                 try:
                     fp.close()
-                except Exception:
-                    pass
+                except (OSError, ValueError) as exc:
+                    logger.debug("Failed closing blocked redirect stream: %s", exc)
             raise urllib.error.HTTPError(
                 full_newurl,
                 403,
@@ -135,8 +135,8 @@ def _load_local_manifest_fallback() -> Optional[PackManifest]:
         if cand.is_file():
             try:
                 return PackManifest.from_json(cand.read_text(encoding="utf-8"))
-            except Exception:
-                pass
+            except (OSError, json.JSONDecodeError, ValueError, TypeError) as exc:
+                logger.debug("Failed loading local fallback manifest %s: %s", cand, exc)
     return None
 
 
@@ -208,18 +208,14 @@ class PackClient:
 
             if scheme == "file":
                 return bool(self.allow_file_scheme and not parsed.netloc)
+            if scheme not in ("http", "https") or hostname not in allowed_lower:
+                return False
             if scheme == "http":
-                if not (self.allow_insecure_local and hostname in LOOPBACK_HOSTS and hostname in allowed_lower):
-                    return False
-            elif scheme != "https":
-                return False
-
-            if not hostname or hostname not in allowed_lower:
-                return False
+                return self.allow_insecure_local and hostname in LOOPBACK_HOSTS
             if self._using_default_hosts and hostname in {"github.com", "raw.githubusercontent.com"}:
                 return parsed.path.lower().startswith(PINNED_GITHUB_PREFIX)
             return True
-        except Exception:
+        except (ValueError, TypeError, AttributeError):
             return False
 
     def fetch_manifest(self) -> Result[PackManifest]:
@@ -274,7 +270,7 @@ class PackClient:
                 code="MANIFEST_FETCH_ERROR",
                 message=f"Network error fetching manifest from {self.manifest_url}: {err}",
             )
-        except Exception as exc:
+        except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError, UnicodeDecodeError) as exc:
             return Result.fail(
                 code="MANIFEST_PARSE_ERROR",
                 message=f"Failed to parse pack manifest from {self.manifest_url}: {exc}",
@@ -297,6 +293,53 @@ class PackClient:
                 if written > MAX_PACK_BYTES:
                     raise ValueError(f"Pack archive exceeds maximum size ({MAX_PACK_BYTES} bytes)")
                 f_out.write(chunk)
+
+    def _handle_download_http_error(
+        self,
+        http_err: urllib.error.HTTPError,
+        pack_url: str,
+        dest_name: str,
+        expected_sha256: str,
+    ) -> Result[Path]:
+        """Handle HTTP errors during pack download, falling back to bundled packs when allowed."""
+        try:
+            if http_err.code == 403 and "unallowed host" in str(http_err).lower():
+                return Result.fail(code="HOST_NOT_ALLOWED", message=f"Redirect blocked: {http_err}")
+            fallback = _find_local_pack_fallback(dest_name, expected_sha256)
+            if fallback is not None:
+                return Result.success(fallback)
+            return Result.fail(code="PACK_DOWNLOAD_ERROR", message=f"HTTP error downloading {pack_url}: {http_err}")
+        finally:
+            http_err.close()
+
+    def _download_and_verify_pack(
+        self,
+        pack_info: RegionPackInfo,
+        dest_file: Path,
+        target_dir: Path,
+    ) -> Result[Path]:
+        """Download pack into a temporary file, verify SHA-256, and move into `dest_file`."""
+        tmp_fd, tmp_str_path = tempfile.mkstemp(prefix="ms_pack_", suffix=".tmp", dir=str(target_dir))
+        os.close(tmp_fd)
+        tmp_path = Path(tmp_str_path)
+        try:
+            self._download_to_temp(pack_info.url, tmp_path)
+            actual_sha256 = compute_sha256(tmp_path)
+            if actual_sha256.lower() != pack_info.sha256.strip().lower():
+                return Result.fail(
+                    code="PACK_HASH_MISMATCH",
+                    message=f"SHA-256 digest mismatch for {dest_file.name}: expected {pack_info.sha256}, got {actual_sha256}",
+                )
+            if dest_file.exists():
+                dest_file.unlink(missing_ok=True)
+            shutil.move(str(tmp_path), str(dest_file))
+            return Result.success(dest_file)
+        finally:
+            if tmp_path.exists():
+                try:
+                    tmp_path.unlink()
+                except OSError:
+                    pass
 
     def download_pack(
         self,
@@ -331,45 +374,32 @@ class PackClient:
             if compute_sha256(dest_file).lower() == pack_info.sha256.lower():
                 return Result.success(dest_file)
 
-        tmp_fd, tmp_str_path = tempfile.mkstemp(prefix="ms_pack_", suffix=".tmp", dir=str(target_dir))
-        os.close(tmp_fd)
-        tmp_path = Path(tmp_str_path)
-
         try:
-            self._download_to_temp(pack_info.url, tmp_path)
-            actual_sha256 = compute_sha256(tmp_path)
-            if actual_sha256.lower() != pack_info.sha256.strip().lower():
-                return Result.fail(
-                    code="PACK_HASH_MISMATCH",
-                    message=f"SHA-256 digest mismatch for {dest_file.name}: expected {pack_info.sha256}, got {actual_sha256}",
-                )
-            if dest_file.exists():
-                dest_file.unlink(missing_ok=True)
-            shutil.move(str(tmp_path), str(dest_file))
-            return Result.success(dest_file)
+            return self._download_and_verify_pack(pack_info, dest_file, target_dir)
         except urllib.error.HTTPError as http_err:
-            try:
-                if http_err.code == 403 and "unallowed host" in str(http_err).lower():
-                    return Result.fail(code="HOST_NOT_ALLOWED", message=f"Redirect blocked: {http_err}")
-                fallback = _find_local_pack_fallback(dest_file.name, pack_info.sha256)
-                if fallback is not None:
-                    return Result.success(fallback)
-                return Result.fail(code="PACK_DOWNLOAD_ERROR", message=f"HTTP error downloading {pack_info.url}: {http_err}")
-            finally:
-                http_err.close()
+            return self._handle_download_http_error(http_err, pack_info.url, dest_file.name, pack_info.sha256)
         except urllib.error.URLError as url_err:
             fallback = _find_local_pack_fallback(dest_file.name, pack_info.sha256)
             if fallback is not None:
                 return Result.success(fallback)
             return Result.fail(code="PACK_DOWNLOAD_ERROR", message=f"Network error downloading {pack_info.url}: {url_err}")
-        except Exception as exc:
+        except (OSError, ValueError, TypeError, RuntimeError) as exc:
             return Result.fail(code="PACK_DOWNLOAD_ERROR", message=f"Failed to download pack archive {pack_info.url}: {exc}")
-        finally:
-            if tmp_path.exists():
-                try:
-                    tmp_path.unlink()
-                except OSError:
-                    pass
+
+    @staticmethod
+    def _match_manifest_pack(manifest: PackManifest, region_code: str) -> Optional[RegionPackInfo]:
+        """Find a manifest pack matching `region_code` by pack_id or region_code variants."""
+        clean_code = region_code.strip()
+        upper_code = clean_code.upper()
+        variants = {upper_code, clean_code.replace("-", "_").upper(), clean_code.replace("_", "-").upper()}
+        for p_id, p_info in manifest.packs.items():
+            if (
+                p_id.lower() == clean_code.lower()
+                or p_id.lower() == f"towers-{clean_code.lower()}"
+                or p_info.region_code.upper() in variants
+            ):
+                return p_info
+        return None
 
     def install_pack(
         self,
@@ -395,26 +425,7 @@ class PackClient:
                 message=err.message if err else "Failed to fetch pack manifest",
             )
 
-        manifest = manifest_res.value
-        matched_pack: Optional[RegionPackInfo] = None
-        clean_code = region_code.strip()
-
-        # Match by:
-        # 1. Exact pack_id (case-insensitive)
-        # 2. towers-{clean_code.lower()}
-        # 3. region_code exact match (case-insensitive)
-        # 4. region_code with underscore / dash variations
-        for p_id, p_info in manifest.packs.items():
-            if (
-                p_id.lower() == clean_code.lower()
-                or p_id.lower() == f"towers-{clean_code.lower()}"
-                or p_info.region_code.upper() == clean_code.upper()
-                or p_info.region_code.upper() == clean_code.replace("-", "_").upper()
-                or p_info.region_code.upper() == clean_code.replace("_", "-").upper()
-            ):
-                matched_pack = p_info
-                break
-
+        matched_pack = self._match_manifest_pack(manifest_res.value, region_code)
         if matched_pack is None:
             return Result.fail(
                 code="PACK_NOT_FOUND",
@@ -429,12 +440,67 @@ class PackClient:
                 message=err.message if err else "Failed to download pack",
             )
 
-        pack_file = download_res.value
         return install_region_pack(
             registry=registry,
-            pack_path=pack_file,
+            pack_path=download_res.value,
             expected_sha256=matched_pack.sha256,
         )
+
+    @staticmethod
+    def _find_manifest_pack(
+        manifest: PackManifest,
+        pack_id: str,
+        region_code: str,
+    ) -> Optional[RegionPackInfo]:
+        """Look up an installed pack in `manifest` by `pack_id` or `region_code`."""
+        manifest_pack = manifest.packs.get(pack_id)
+        if manifest_pack is not None:
+            return manifest_pack
+        reg_upper = region_code.upper()
+        for p in manifest.packs.values():
+            if p.region_code.upper() == reg_upper:
+                return p
+        return None
+
+    def _process_pack_update(
+        self,
+        registry: UnifiedTowerRegistry,
+        inst: Dict[str, Any],
+        manifest: PackManifest,
+        results: Dict[str, List[Dict[str, Any]]],
+    ) -> None:
+        """Evaluate one installed pack against `manifest` and update if outdated."""
+        p_id = inst["pack_id"]
+        reg_code = inst.get("region_code", "")
+        current_version = inst.get("pack_version", "")
+        current_sha = inst.get("sha256", "").lower()
+
+        manifest_pack = self._find_manifest_pack(manifest, p_id, reg_code)
+        if manifest_pack is None:
+            return
+
+        if manifest_pack.pack_version == current_version and manifest_pack.sha256.lower() == current_sha:
+            results["up_to_date"].append({
+                "pack_id": p_id,
+                "region_code": reg_code,
+                "version": current_version,
+            })
+            return
+
+        install_res = self.install_pack(registry, manifest_pack.region_code)
+        if install_res.ok and install_res.value is not None:
+            results["updated"].append({
+                "pack_id": p_id,
+                "region_code": reg_code,
+                "old_version": current_version,
+                "new_version": manifest_pack.pack_version,
+            })
+        else:
+            results["failed"].append({
+                "pack_id": p_id,
+                "region_code": reg_code,
+                "error": install_res.error.message if install_res.error else "Installation failed",
+            })
 
     def update_installed_packs(
         self,
@@ -459,61 +525,19 @@ class PackClient:
                 "failed": [],
             }
 
-        manifest = manifest_res.value
-        updated: List[Dict[str, Any]] = []
-        up_to_date: List[Dict[str, Any]] = []
-        failed: List[Dict[str, Any]] = []
-
+        results: Dict[str, List[Dict[str, Any]]] = {
+            "updated": [],
+            "up_to_date": [],
+            "failed": [],
+        }
         for inst in installed:
-            p_id = inst["pack_id"]
-            reg_code = inst.get("region_code", "")
-            current_version = inst.get("pack_version", "")
-            current_sha = inst.get("sha256", "").lower()
-
-            # Find matching pack in manifest
-            manifest_pack = manifest.packs.get(p_id)
-            if manifest_pack is None:
-                for p in manifest.packs.values():
-                    if p.region_code.upper() == reg_code.upper():
-                        manifest_pack = p
-                        break
-
-            if manifest_pack is None:
-                continue
-
-            needs_update = (
-                manifest_pack.pack_version != current_version
-                or manifest_pack.sha256.lower() != current_sha
-            )
-
-            if not needs_update:
-                up_to_date.append({
-                    "pack_id": p_id,
-                    "region_code": reg_code,
-                    "version": current_version,
-                })
-                continue
-
-            install_res = self.install_pack(registry, manifest_pack.region_code)
-            if install_res.ok and install_res.value is not None:
-                updated.append({
-                    "pack_id": p_id,
-                    "region_code": reg_code,
-                    "old_version": current_version,
-                    "new_version": manifest_pack.pack_version,
-                })
-            else:
-                failed.append({
-                    "pack_id": p_id,
-                    "region_code": reg_code,
-                    "error": install_res.error.message if install_res.error else "Installation failed",
-                })
+            self._process_pack_update(registry, inst, manifest_res.value, results)
 
         return {
-            "ok": len(failed) == 0,
-            "updated": updated,
-            "up_to_date": up_to_date,
-            "failed": failed,
+            "ok": len(results["failed"]) == 0,
+            "updated": results["updated"],
+            "up_to_date": results["up_to_date"],
+            "failed": results["failed"],
         }
 
     def list_available_packs(self) -> Result[List[RegionPackInfo]]:

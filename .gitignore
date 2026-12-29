@@ -33,3 +33,7 @@ htmlcov/
 !src/meshscout/data/packs/*.sqlite.gz
 .meshscout/
 .stigmerig/
+
+# Local verification evidence and working plans
+docs/evidence/
+docs/plans/

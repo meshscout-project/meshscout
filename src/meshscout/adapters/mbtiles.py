@@ -7,10 +7,13 @@ tile rendering, adhering to TMS coordinate transformations and zero-runtime depe
 from __future__ import annotations
 
 import html
+import logging
 from pathlib import Path
 import sqlite3
 import threading
 from typing import Any, Dict, List, Optional, Union
+
+logger = logging.getLogger(__name__)
 
 
 class MBTilesReader:
@@ -92,8 +95,8 @@ class MBTilesReader:
                 for conn in conns:
                     try:
                         conn.close()
-                    except Exception:
-                        pass
+                    except (sqlite3.Error, OSError) as exc:
+                        logger.debug("Error closing MBTiles SQLite connection: %s", exc)
                 conns.clear()
         local = getattr(self, "_local", None)
         if local is not None and hasattr(local, "conn"):

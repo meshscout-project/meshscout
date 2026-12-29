@@ -2,58 +2,16 @@
 
 Provides a zero-dependency JSON-RPC 2.0 MCP server (`MeshScoutMCPServer`) and an
 optional FastMCP compatibility wrapper when the `mcp` package is installed.
-Exposes sixteen tools:
-  1. `scout_repeater_sites`
-  2. `evaluate_link_budget`
-  3. `inspect_site_feasibility`
-  4. `advise_node_role_and_airtime`
-  5. `recommend_backhaul_architecture`
-  6. `provision_node_radio`
-  7. `simulate_winter_solar_survival`
-  8. `analyze_mesh_coverage_gaps`
-  9. `calibrate_empirical_clutter`
-  10. `generate_landowner_brief`
-  11. `stage_offline_field_kit`
-  12. `manage_living_mesh_state`
-  13. `advise_eirp`
-  14. `list_region_packs`
-  15. `evaluate_backbone_resilience`
-  16. `plan_tiered_rf_fabric`
-
-Exposes eight MCP resources:
-  - `meshscout://sites/all`
-  - `meshscout://presets/hardware`
-  - `meshscout://presets/protocols`
-  - `meshscout://state/living-mesh`
-  - `meshscout://fixtures/vt_counties`
-  - `meshscout://presets/site-architectures`
-  - `meshscout://regulatory/north-america`
-  - `meshscout://packs/installed`
-
-Exposes three MCP prompts:
-  - `design_regional_emergency_backbone`
-  - `audit_channel_contention`
-  - `prepare_selectboard_pitch`
+Exposes sixteen tools, eight MCP resources, and three MCP prompts via table-driven
+JSON-RPC dispatch backed by Layer 3 helpers in `meshscout.mcp_tool_helpers`.
 """
 
 from __future__ import annotations
 
 import json
 import sys
-from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from meshscout.adapters.geodata import VERMONT_REFERENCE_TOWNS_DATA
-from meshscout.adapters.mqtt import (
-    analyze_unobserved_areas,
-    ingest_mqtt_packets,
-    load_mqtt_fixture,
-)
-from meshscout.adapters.vt_counties import (
-    VT_14_COUNTIES_FIXTURE,
-    list_vermont_counties,
-    load_county_candidates,
-)
 from meshscout.commands import (
     FCC_ASR_FIXTURE as FCC_ASR_FIXTURE,
     FIXTURES_DIR as FIXTURES_DIR,
@@ -66,968 +24,30 @@ from meshscout.commands import (
     evaluate_backbone_resilience as evaluate_backbone_resilience,
     evaluate_link_budget as evaluate_link_budget,
     inspect_site_feasibility as inspect_site_feasibility,
-    plan_tiered_rf_fabric as plan_tiered_rf_fabric,
     load_regional_fixtures as load_regional_fixtures,
+    plan_tiered_rf_fabric as plan_tiered_rf_fabric,
     scout_repeater_sites as scout_repeater_sites,
 )
-from meshscout.core.archetypes import (
-    COMMUNITY_SITE_ARCHETYPES,
-    SiteArchetype,
-    classify_site_archetype,
-    get_archetype_recommendation,
-)
-from meshscout.core.contracts import (
-    Coordinate,
-    RegionalBounds,
-)
-from meshscout.core.fresnel import analyze_fresnel_clearance, haversine_distance_km
-from meshscout.core.presets import (
-    CLIENT_ENVIRONMENT_PROFILES,
-    HARDWARE_PRESETS,
-    PROTOCOL_PROFILES,
-    SITE_NOISE_PENALTIES_DB,
-    build_radio_config,
-)
-from meshscout.core.provisioning import (
-    ProvisioningTarget,
-    generate_site_provisioning,
-)
-from meshscout.core.registry import (
-    DeploymentStatus,
-    LivingMeshRegistry,
-    evaluate_home_node_reach,
-)
-from meshscout.core.scorer import score_site_viability
-from meshscout.core.solar import (
-    BatteryChemistry,
-    SolarSetup,
-    simulate_winter_battery_survival,
-)
-from meshscout.core.telemetry import (
-    calibrate_ground_truth_clutter,
-    parse_wardrive_log,
-)
-from meshscout.core.traffic import (
-    advise_node_role,
-    compute_lora_airtime_ms,
-    forecast_channel_utilization,
-    recommend_summit_backhaul,
-)
+from meshscout.core.presets import CLIENT_ENVIRONMENT_PROFILES
 from meshscout.core.viewshed import (
     _synthetic_vermont_elevation_fn as _synthetic_vermont_elevation_fn,
 )
 from meshscout.mcp_tool_helpers import (
+    _resolve_mcp_field_kit_dir as _resolve_mcp_field_kit_dir,
     advise_eirp as advise_eirp,
+    advise_node_role_and_airtime as advise_node_role_and_airtime,
+    analyze_mesh_coverage_gaps as analyze_mesh_coverage_gaps,
+    calibrate_empirical_clutter as calibrate_empirical_clutter,
+    generate_landowner_brief as generate_landowner_brief,
     list_region_packs as list_region_packs,
+    manage_living_mesh_state as manage_living_mesh_state,
+    provision_node_radio as provision_node_radio,
+    read_resource_content as _read_resource_content,
+    recommend_backhaul_architecture as recommend_backhaul_architecture,
+    render_prompt as _render_prompt,
+    simulate_winter_solar_survival as simulate_winter_solar_survival,
+    stage_offline_field_kit as stage_offline_field_kit,
 )
-from meshscout.reporting import generate_landowner_pitch_html
-
-
-def advise_node_role_and_airtime(
-    site_id: str,
-    exposed_population: int = 5000,
-    overlapping_router_count: int = 0,
-    protocol_family: str = "Meshtastic",
-) -> Dict[str, Any]:
-    """Evaluate operational role recommendation, LoRa airtime, and channel utilization forecast."""
-    target_site = _resolve_site_by_id(site_id)
-    if target_site is None:
-        return {
-            "ok": False,
-            "error": {
-                "code": "SITE_NOT_FOUND",
-                "message": f"Site ID '{site_id}' was not found in bundled regional fixtures.",
-            },
-        }
-
-    rec = advise_node_role(
-        site=target_site,
-        exposed_population=exposed_population,
-        overlapping_router_count=overlapping_router_count,
-        protocol_family=protocol_family,
-    )
-    sf = 9 if rec.recommended_preset == "MediumFast" else 11
-    airtime = compute_lora_airtime_ms(
-        payload_bytes=32,
-        sf=sf,
-        bw_hz=250000.0,
-    )
-    forecast = forecast_channel_utilization(
-        exposed_population=exposed_population,
-        airtime_ms=airtime.total_airtime_ms,
-        hop_limit=rec.recommended_hop_limit,
-    )
-
-    arch = classify_site_archetype(target_site, exposed_population=exposed_population)
-    arch_guidance = get_archetype_recommendation(arch, protocol_family=protocol_family)
-
-    resp: Dict[str, Any] = {
-        "ok": True,
-        "site_id": target_site.site_id,
-        "site_name": target_site.name,
-        "site_archetype": arch.value,
-        "recommendation": rec.model_dump(mode="json"),
-        "archetype_guidance": arch_guidance,
-        "airtime": airtime.model_dump(mode="json"),
-        "forecast": forecast.model_dump(mode="json"),
-    }
-    if arch == SiteArchetype.ALPINE_MEGA_SUMMIT:
-        resp["anti_pattern_warning"] = (
-            "CRITICAL: High mountain summit qualifies as Tier 1 Alpine Mega-Summit. "
-            "Do NOT deploy as a naive single-radio co-channel repeater on the public channel. "
-            "Deploy a Dual-Radio Split-Channel Bridge (with 3.0m vertical mast isolation) or native "
-            "Layer 3 cryptographic routing (MeshCore / Reticulum) to prevent catastrophic co-channel ping-pong loops."
-        )
-    return resp
-
-
-def recommend_backhaul_architecture(
-    source_site_id: str,
-    target_site_id: str,
-    channel_utilization_pct: float = 10.0,
-    protocol_family: str = "Meshtastic",
-) -> Dict[str, Any]:
-    """Recommend summit-to-summit backhaul architecture and RF decoupling parameters."""
-    source_cand = _resolve_site_by_id(source_site_id)
-    if source_cand is None:
-        return {
-            "ok": False,
-            "error": {
-                "code": "SITE_NOT_FOUND",
-                "message": f"Source site ID '{source_site_id}' was not found in regional fixtures.",
-            },
-        }
-
-    target_cand = _resolve_site_by_id(target_site_id)
-    if target_cand is None:
-        return {
-            "ok": False,
-            "error": {
-                "code": "SITE_NOT_FOUND",
-                "message": f"Target site ID '{target_site_id}' was not found in regional fixtures.",
-            },
-        }
-
-    min_lat = min(source_cand.location.lat, target_cand.location.lat) - 0.05
-    max_lat = max(source_cand.location.lat, target_cand.location.lat) + 0.05
-    min_lon = min(source_cand.location.lon, target_cand.location.lon) - 0.05
-    max_lon = max(source_cand.location.lon, target_cand.location.lon) + 0.05
-    bounds = RegionalBounds(
-        name="Backhaul_Link_Bounds",
-        min_lat=max(-90.0, min_lat),
-        max_lat=min(90.0, max_lat),
-        min_lon=max(-180.0, min_lon),
-        max_lon=min(180.0, max_lon),
-    )
-    elev_adapter = _build_offline_elevation_adapter(bounds=bounds)
-    prof_res = elev_adapter.get_elevation_profile(
-        source=source_cand,
-        target=target_cand,
-        num_samples=25,
-    )
-    if prof_res.ok and prof_res.value is not None:
-        fresnel_res = analyze_fresnel_clearance(profile=prof_res.value, frequency_mhz=915.0)
-        has_los = fresnel_res.value.has_line_of_sight if (fresnel_res.ok and fresnel_res.value is not None) else True
-        dist_km = prof_res.value.distance_km
-    else:
-        dist_km = haversine_distance_km(source_cand.location, target_cand.location)
-        has_los = True
-
-    rec = recommend_summit_backhaul(
-        site_a=source_cand,
-        site_b=target_cand,
-        distance_km=dist_km,
-        line_of_sight=has_los,
-        channel_utilization_pct=channel_utilization_pct,
-    )
-
-    source_arch = classify_site_archetype(source_cand)
-    target_arch = classify_site_archetype(target_cand)
-    is_mega_summit = (
-        source_arch == SiteArchetype.ALPINE_MEGA_SUMMIT
-        or target_arch == SiteArchetype.ALPINE_MEGA_SUMMIT
-    )
-    guidance_arch = SiteArchetype.ALPINE_MEGA_SUMMIT if is_mega_summit else source_arch
-    arch_guidance = get_archetype_recommendation(guidance_arch, protocol_family=protocol_family)
-
-    rec_dump = rec.model_dump(mode="json")
-    if is_mega_summit:
-        rec_dump["community_validated_architecture"] = "dual_radio_split_channel_bridge"
-        rec_dump["anti_pattern_warning"] = (
-            "CRITICAL: Elevated line-of-sight summit. Do NOT operate a single-radio co-channel repeater. "
-            "Hardware dual-radio bridge or native Layer 3 split-horizon routing is required."
-        )
-        rec_dump["split_horizon_required"] = True
-    else:
-        rec_dump["community_validated_architecture"] = "single_radio_infill_repeater"
-        rec_dump["anti_pattern_warning"] = None
-        rec_dump["split_horizon_required"] = False
-
-    return {
-        "ok": True,
-        "source_site_id": source_cand.site_id,
-        "source_archetype": source_arch.value,
-        "target_site_id": target_cand.site_id,
-        "target_archetype": target_arch.value,
-        "distance_km": round(dist_km, 2),
-        "has_line_of_sight": has_los,
-        "recommendation": rec_dump,
-        "archetype_guidance": arch_guidance,
-    }
-
-
-def provision_node_radio(
-    site_id: str,
-    target: str = "meshtastic",
-    channel_name: str = "MeshScout",
-    psk_override: Optional[str] = None,
-) -> Dict[str, Any]:
-    """Generate multi-protocol provisioning configuration and pure-Python SVG QR code."""
-    target_clean = target.strip().lower()
-    try:
-        prov_target = ProvisioningTarget(target_clean)
-    except ValueError:
-        return {
-            "ok": False,
-            "error": {
-                "code": "INVALID_TARGET",
-                "message": f"Unsupported provisioning target '{target}'. Must be one of: meshtastic, meshcore, reticulum.",
-            },
-        }
-
-    site = _resolve_site_by_id(site_id)
-    if site is None:
-        return {
-            "ok": False,
-            "error": {
-                "code": "SITE_NOT_FOUND",
-                "message": f"Site ID '{site_id}' was not found in regional fixtures.",
-            },
-        }
-
-    try:
-        bundle = generate_site_provisioning(
-            site=site,
-            target=prov_target,
-            channel_name=channel_name,
-            psk_override=psk_override,
-        )
-        return {
-            "ok": True,
-            "site_id": site.site_id,
-            "site_name": site.name,
-            "target": bundle.target.value,
-            "channel_name": bundle.channel_name,
-            "frequency_mhz": bundle.frequency_mhz,
-            "bandwidth_khz": bundle.bandwidth_khz,
-            "spreading_factor": bundle.spreading_factor,
-            "raw_url_or_text": bundle.raw_url_or_text,
-            "cli_commands": bundle.cli_commands,
-            "inline_svg_qr": bundle.inline_svg_qr,
-        }
-    except Exception as exc:
-        return {
-            "ok": False,
-            "error": {
-                "code": "PROVISIONING_ERROR",
-                "message": f"Failed generating radio provisioning for site '{site_id}': {exc}",
-            },
-        }
-
-
-def simulate_winter_solar_survival(
-    site_id: Optional[str] = None,
-    lat: Optional[float] = None,
-    lon: Optional[float] = None,
-    panel_watts: float = 10.0,
-    battery_chemistry: str = "lto",
-    battery_capacity_wh: float = 24.0,
-    radio_power_mw: float = 45.0,
-    consecutive_cloudy_days: int = 5,
-) -> Dict[str, Any]:
-    """Simulate mountaintop winter solstice solar irradiance and sub-zero battery survival."""
-    coord: Optional[Coordinate] = None
-    resolved_site_name: Optional[str] = None
-
-    if site_id:
-        site = _resolve_site_by_id(site_id)
-        if site is None:
-            return {
-                "ok": False,
-                "error": {
-                    "code": "SITE_NOT_FOUND",
-                    "message": f"Site ID '{site_id}' was not found in regional fixtures.",
-                },
-            }
-        coord = site.location
-        resolved_site_name = site.name
-    elif lat is not None and lon is not None:
-        if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
-            return {
-                "ok": False,
-                "error": {
-                    "code": "INVALID_COORDINATES",
-                    "message": f"Invalid latitude ({lat}) or longitude ({lon}).",
-                },
-            }
-        coord = Coordinate(lat=lat, lon=lon, elevation_m=0.0)
-    else:
-        return {
-            "ok": False,
-            "error": {
-                "code": "MISSING_COORDINATES",
-                "message": "Either site_id or both lat and lon must be provided.",
-            },
-        }
-
-    chem_str = battery_chemistry.strip().lower()
-    chem_aliases = {
-        "lto": BatteryChemistry.LTO,
-        "lifepo4": BatteryChemistry.LIFEPO4,
-        "sodium_ion": BatteryChemistry.SODIUM_ION,
-        "sodium-ion": BatteryChemistry.SODIUM_ION,
-        "agm": BatteryChemistry.LEAD_ACID_AGM,
-        "lead_acid": BatteryChemistry.LEAD_ACID_AGM,
-        "lead-acid": BatteryChemistry.LEAD_ACID_AGM,
-    }
-    if chem_str not in chem_aliases:
-        return {
-            "ok": False,
-            "error": {
-                "code": "INVALID_BATTERY_CHEMISTRY",
-                "message": f"Unsupported battery chemistry '{battery_chemistry}'. Allowed: lto, lifepo4, sodium_ion, agm.",
-            },
-        }
-    chem = chem_aliases[chem_str]
-
-    if panel_watts <= 0.0:
-        return {
-            "ok": False,
-            "error": {
-                "code": "INVALID_PANEL_WATTS",
-                "message": f"panel_watts must be strictly positive, got {panel_watts}",
-            },
-        }
-    if battery_capacity_wh <= 0.0:
-        return {
-            "ok": False,
-            "error": {
-                "code": "INVALID_BATTERY_CAPACITY",
-                "message": f"battery_capacity_wh must be strictly positive, got {battery_capacity_wh}",
-            },
-        }
-    if radio_power_mw <= 0.0:
-        return {
-            "ok": False,
-            "error": {
-                "code": "INVALID_RADIO_POWER",
-                "message": f"radio_power_mw must be strictly positive, got {radio_power_mw}",
-            },
-        }
-    if consecutive_cloudy_days < 0 or consecutive_cloudy_days > 30:
-        return {
-            "ok": False,
-            "error": {
-                "code": "INVALID_CLOUDY_DAYS",
-                "message": f"consecutive_cloudy_days must be between 0 and 30, got {consecutive_cloudy_days}",
-            },
-        }
-
-    setup = SolarSetup(
-        panel_watts=panel_watts,
-        battery_chemistry=chem,
-        battery_capacity_wh=battery_capacity_wh,
-        radio_power_mw=radio_power_mw,
-    )
-
-    sim_res = simulate_winter_battery_survival(
-        coord=coord,
-        setup=setup,
-        consecutive_cloudy_days=consecutive_cloudy_days,
-    )
-    if not sim_res.ok or sim_res.value is None:
-        return {
-            "ok": False,
-            "error": {
-                "code": sim_res.error.code if sim_res.error else "SIMULATION_FAILED",
-                "message": sim_res.error.message if sim_res.error else "Simulation failed",
-            },
-        }
-
-    report = sim_res.value
-    res_dict: Dict[str, Any] = {
-        "ok": True,
-        "site_id": site_id,
-        "site_name": resolved_site_name,
-        **report.model_dump(mode="json"),
-    }
-    return res_dict
-
-
-def analyze_mesh_coverage_gaps(
-    coverage_radius_km: float = 8.0,
-    use_fixture: bool = True,
-    custom_json_or_ndjson: Optional[str] = None,
-) -> Dict[str, Any]:
-    """Analyze mesh coverage gaps comparing heard MQTT nodes against municipal reference towns."""
-    if coverage_radius_km <= 0.0:
-        return {
-            "ok": False,
-            "error": {
-                "code": "INVALID_COVERAGE_RADIUS",
-                "message": f"coverage_radius_km must be strictly positive, got {coverage_radius_km}",
-            },
-        }
-
-    heard_nodes = []
-    if custom_json_or_ndjson and custom_json_or_ndjson.strip():
-        ingest_res = ingest_mqtt_packets(custom_json_or_ndjson, apply_privacy_fuzz=True)
-        if not ingest_res.ok or ingest_res.value is None:
-            return {
-                "ok": False,
-                "error": {
-                    "code": ingest_res.error.code if ingest_res.error else "INGESTION_FAILED",
-                    "message": ingest_res.error.message if ingest_res.error else "Failed to parse custom MQTT packets",
-                },
-            }
-        heard_nodes = ingest_res.value
-    elif use_fixture:
-        fix_path = FIXTURES_DIR / "vt_mqtt_live_sample.json"
-        if not fix_path.exists():
-            return {
-                "ok": False,
-                "error": {
-                    "code": "FIXTURE_NOT_FOUND",
-                    "message": f"MQTT fixture not found at {fix_path}",
-                },
-            }
-        load_res = load_mqtt_fixture(fix_path, apply_privacy_fuzz=True)
-        if not load_res.ok or load_res.value is None:
-            return {
-                "ok": False,
-                "error": {
-                    "code": load_res.error.code if load_res.error else "LOAD_FAILED",
-                    "message": load_res.error.message if load_res.error else "Failed to load MQTT fixture",
-                },
-            }
-        heard_nodes = load_res.value
-
-    # Gather candidate repeater high sites
-    _, candidates = load_regional_fixtures("vt_statewide")
-    try:
-        c_res = load_county_candidates("all")
-        if c_res.ok and c_res.value:
-            cand_map = {c.site_id: c for c in candidates}
-            for c in c_res.value:
-                cand_map.setdefault(c.site_id, c)
-            candidates = list(cand_map.values())
-    except Exception:
-        pass
-
-    gap_res = analyze_unobserved_areas(
-        heard_nodes=heard_nodes,
-        registry_active_nodes=[],
-        candidate_sites=candidates,
-        reference_towns=VERMONT_REFERENCE_TOWNS_DATA,
-        coverage_radius_km=coverage_radius_km,
-    )
-    if not gap_res.ok or gap_res.value is None:
-        return {
-            "ok": False,
-            "error": {
-                "code": gap_res.error.code if gap_res.error else "ANALYSIS_FAILED",
-                "message": gap_res.error.message if gap_res.error else "Gap analysis failed",
-            },
-        }
-
-    report = gap_res.value
-    return {
-        "ok": True,
-        "coverage_radius_km": coverage_radius_km,
-        "heard_nodes_count": len(heard_nodes),
-        **report.model_dump(mode="json"),
-    }
-
-
-def calibrate_empirical_clutter(
-    transmitter_site_id: str,
-    raw_log: Optional[str] = None,
-    format_hint: str = "auto",
-    use_fixture: bool = True,
-) -> Dict[str, Any]:
-    """Ingest wardrive telemetry and calibrate ITM propagation and clutter loss in dB/km."""
-    site = _resolve_site_by_id(transmitter_site_id)
-    if site is None:
-        return {
-            "ok": False,
-            "error": {
-                "code": "SITE_NOT_FOUND",
-                "message": f"Transmitter site ID '{transmitter_site_id}' was not found in regional fixtures.",
-            },
-        }
-
-    packets = []
-    if raw_log and raw_log.strip():
-        parse_res = parse_wardrive_log(raw_log, format_hint=format_hint)
-        if not parse_res.ok or not parse_res.value:
-            return {
-                "ok": False,
-                "error": {
-                    "code": parse_res.error.code if parse_res.error else "PARSE_ERROR",
-                    "message": parse_res.error.message if parse_res.error else "Failed to parse wardriving telemetry log",
-                },
-            }
-        packets = parse_res.value
-    elif use_fixture:
-        fixture_path = FIXTURES_DIR / "wardriving_sample.json"
-        if not fixture_path.exists():
-            return {
-                "ok": False,
-                "error": {
-                    "code": "FIXTURE_NOT_FOUND",
-                    "message": f"Wardriving fixture sample not found at {fixture_path}",
-                },
-            }
-        try:
-            raw_text = fixture_path.read_text(encoding="utf-8")
-        except Exception as exc:
-            return {
-                "ok": False,
-                "error": {
-                    "code": "IO_ERROR",
-                    "message": f"Failed reading wardriving fixture: {exc}",
-                },
-            }
-        parse_res = parse_wardrive_log(raw_text, format_hint="json")
-        if not parse_res.ok or not parse_res.value:
-            return {
-                "ok": False,
-                "error": {
-                    "code": parse_res.error.code if parse_res.error else "PARSE_ERROR",
-                    "message": parse_res.error.message if parse_res.error else "Failed parsing wardriving fixture",
-                },
-            }
-        packets = parse_res.value
-    else:
-        return {
-            "ok": False,
-            "error": {
-                "code": "NO_TELEMETRY_LOG",
-                "message": "Either raw_log must be provided or use_fixture must be True.",
-            },
-        }
-
-    calib_res = calibrate_ground_truth_clutter(
-        packets=packets,
-        transmitter_site=site,
-        elevation_fn=_synthetic_vermont_elevation_fn,
-    )
-    if not calib_res.ok or calib_res.value is None:
-        return {
-            "ok": False,
-            "error": {
-                "code": calib_res.error.code if calib_res.error else "CALIBRATION_FAILED",
-                "message": calib_res.error.message if calib_res.error else "Clutter calibration failed",
-            },
-        }
-
-    result = calib_res.value
-    return {
-        "ok": True,
-        "transmitter_site_id": site.site_id,
-        "transmitter_site_name": site.name,
-        **result.model_dump(mode="json"),
-    }
-
-
-def generate_landowner_brief(
-    site_id: str,
-    contact_org: str = "Vermont Community Emergency Mesh Initiative",
-) -> Dict[str, Any]:
-    """Generate a printable 1-page civic landowner host brief and reassurance pitch HTML."""
-    site = _resolve_site_by_id(site_id)
-    if site is None:
-        return {
-            "ok": False,
-            "error": {
-                "code": "SITE_NOT_FOUND",
-                "message": f"Site ID '{site_id}' was not found in regional fixtures.",
-            },
-        }
-
-    score_res = score_site_viability(site)
-    viability = score_res.value if (score_res.ok and score_res.value) else None
-
-    html_brief = generate_landowner_pitch_html(
-        site=site,
-        viability=viability,
-        contact_org=contact_org,
-    )
-
-    return {
-        "ok": True,
-        "site_id": site.site_id,
-        "site_name": site.name,
-        "site_type": site.site_type.value,
-        "contact_org": contact_org,
-        "composite_score": viability.composite_score if viability else None,
-        "desense_risk": viability.desense_risk.value if viability else None,
-        "requires_cavity_filter": viability.requires_cavity_filter if viability else None,
-        "html_brief": html_brief,
-    }
-
-
-def _resolve_mcp_field_kit_dir(output_dir: Optional[str]) -> Path:
-    """Resolve and confine MCP field-kit output_dir to approved staging roots."""
-    from meshscout.adapters.drives import list_removable_drives
-
-    default_dir = Path.home() / ".meshscout" / "field-kit"
-    if not output_dir:
-        return default_dir
-
-    candidate = Path(output_dir).resolve()
-    approved_roots = [default_dir.resolve()]
-    for drv in list_removable_drives():
-        if drv.get("path"):
-            approved_roots.append(Path(drv["path"]).resolve())
-
-    if not any(candidate.is_relative_to(root) for root in approved_roots):
-        raise ValueError(
-            "output_dir must reside under ~/.meshscout/field-kit or a mounted removable drive."
-        )
-    return candidate
-
-
-def stage_offline_field_kit(
-    state: str = "VT",
-    output_dir: Optional[str] = None,
-    buffer_km: float = 20.0,
-    min_zoom: int = 7,
-    max_zoom: int = 12,
-    include_dem: bool = True,
-    dry_run: bool = True,
-) -> Dict[str, Any]:
-    """Stage a turnkey offline cartography field kit or calculate dry-run storage estimates."""
-    from meshscout.core.staging import stage_offline_region
-
-    if min_zoom < 0 or max_zoom > 18 or min_zoom > max_zoom:
-        return {"ok": False, "error": "Invalid zoom range (must satisfy 0 <= min_zoom <= max_zoom <= 18)"}
-    try:
-        out_dir = _resolve_mcp_field_kit_dir(output_dir)
-    except ValueError as exc:
-        return {"ok": False, "error": str(exc)}
-
-    res = stage_offline_region(
-        state_code=state,
-        output_dir=out_dir,
-        buffer_km=buffer_km,
-        min_zoom=min_zoom,
-        max_zoom=max_zoom,
-        include_dem=include_dem,
-        dry_run=dry_run,
-    )
-    if not res.ok:
-        return {"ok": False, "error": res.error or "Failed to stage field kit"}
-    return {
-        "ok": True,
-        "dry_run": dry_run,
-        "summary": res.value,
-        "output_dir": str(out_dir),
-    }
-
-
-def manage_living_mesh_state(
-    action: str,
-    site_id: Optional[str] = None,
-    status: Optional[str] = None,
-    notes: Optional[str] = None,
-    home_lat: Optional[float] = None,
-    home_lon: Optional[float] = None,
-    home_name: Optional[str] = None,
-    home_elev_m: Optional[float] = None,
-    home_height_agl_m: Optional[float] = None,
-    client_preset: Optional[str] = None,
-    client_env: Optional[str] = None,
-    protocol_profile: Optional[str] = None,
-    season_profile: Optional[str] = None,
-    pack_json: Optional[str] = None,
-    pack: Optional[Dict[str, Any]] = None,
-    db_path: Optional[str] = None,
-) -> Dict[str, Any]:
-    """Inspect and manage persistent living mesh network state, registered club nodes,
-    deployment lifecycle statuses, client uplink reachability, and workspace preferences.
-    """
-    registry = LivingMeshRegistry(db_path=db_path)
-    action_norm = action.strip().lower() if action else ""
-
-    if action_norm == "list":
-        dep_status = None
-        if status:
-            try:
-                dep_status = DeploymentStatus(status.strip().lower())
-            except ValueError:
-                return {
-                    "ok": False,
-                    "error": {
-                        "code": "INVALID_STATUS",
-                        "message": (
-                            f"Invalid deployment status: '{status}'. "
-                            "Valid statuses: candidate, testing, active_on_air, blocked, dismantled"
-                        ),
-                    },
-                }
-        nodes = registry.list_nodes(status=dep_status)
-        return {
-            "ok": True,
-            "action": "list",
-            "filter_status": dep_status.value if dep_status else None,
-            "total_nodes": len(nodes),
-            "nodes": [n.model_dump(mode="json") for n in nodes],
-        }
-
-    elif action_norm == "update_status":
-        if not site_id:
-            return {
-                "ok": False,
-                "error": {
-                    "code": "MISSING_SITE_ID",
-                    "message": "site_id is required for update_status action.",
-                },
-            }
-        if not status:
-            return {
-                "ok": False,
-                "error": {
-                    "code": "MISSING_STATUS",
-                    "message": "status is required for update_status action.",
-                },
-            }
-        try:
-            dep_status = DeploymentStatus(status.strip().lower())
-        except ValueError:
-            return {
-                "ok": False,
-                "error": {
-                    "code": "INVALID_STATUS",
-                    "message": (
-                        f"Invalid deployment status: '{status}'. "
-                        "Valid statuses: candidate, testing, active_on_air, blocked, dismantled"
-                    ),
-                },
-            }
-
-        res = registry.update_node_status(site_id=site_id, status=dep_status, notes=notes)
-        if not res.ok and res.error and res.error.code == "NODE_NOT_FOUND":
-            cand = _resolve_site_by_id(site_id)
-            if cand is not None:
-                registry.seed_candidates([cand])
-                res = registry.update_node_status(site_id=site_id, status=dep_status, notes=notes)
-
-        if not res.ok or res.value is None:
-            return {
-                "ok": False,
-                "error": {
-                    "code": res.error.code if res.error else "UPDATE_FAILED",
-                    "message": res.error.message if res.error else f"Failed to update status for site '{site_id}'",
-                },
-            }
-
-        return {
-            "ok": True,
-            "action": "update_status",
-            "node": res.value.model_dump(mode="json"),
-        }
-
-    elif action_norm == "set_home":
-        prefs = registry.get_preferences()
-        if home_lat is not None:
-            prefs.home_lat = float(home_lat)
-            prefs.last_lat = float(home_lat)
-        if home_lon is not None:
-            prefs.home_lon = float(home_lon)
-            prefs.last_lon = float(home_lon)
-        if home_name is not None:
-            prefs.home_name = str(home_name)
-        saved = registry.save_preferences(prefs)
-        return {
-            "ok": True,
-            "action": "set_home",
-            "preferences": saved.model_dump(mode="json"),
-        }
-
-    elif action_norm == "get_preferences":
-        prefs = registry.get_preferences()
-        return {
-            "ok": True,
-            "action": "get_preferences",
-            "preferences": prefs.model_dump(mode="json"),
-        }
-
-    elif action_norm == "reconcile_dismantled":
-        from meshscout.adapters.fcc_asr import extract_dismantled_site_ids
-
-        dismantled_ids = extract_dismantled_site_ids()
-        count = registry.reconcile_dismantled_sites(dismantled_ids)
-        return {
-            "ok": True,
-            "reconciled_count": count,
-            "dismantled_ids": dismantled_ids,
-        }
-
-    elif action_norm == "export_pack":
-        snapshot = registry.export_snapshot(fuzz_private_nodes=True)
-        return {
-            "ok": True,
-            "pack": snapshot,
-        }
-
-    elif action_norm == "import_pack":
-        target_pack = pack
-        if target_pack is None and pack_json:
-            try:
-                target_pack = json.loads(pack_json)
-            except Exception as e:
-                return {
-                    "ok": False,
-                    "error": {
-                        "code": "INVALID_PACK_JSON",
-                        "message": f"Failed to parse pack_json: {e}",
-                    },
-                }
-        if target_pack is None:
-            return {
-                "ok": False,
-                "error": {
-                    "code": "MISSING_PACK",
-                    "message": "pack or pack_json is required for import_pack action.",
-                },
-            }
-        res = registry.import_snapshot(target_pack)
-        if not res.ok:
-            return {
-                "ok": False,
-                "error": {
-                    "code": res.error.code if res.error else "IMPORT_FAILED",
-                    "message": res.error.message if res.error else "Failed to import mesh pack snapshot",
-                },
-            }
-        return {
-            "ok": True,
-            "imported_count": res.value,
-        }
-
-    elif action_norm == "check_reach":
-        prefs = registry.get_preferences()
-        lat = float(home_lat) if home_lat is not None else prefs.home_lat
-        lon = float(home_lon) if home_lon is not None else prefs.home_lon
-        if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
-            return {
-                "ok": False,
-                "error": {
-                    "code": "INVALID_COORDINATES",
-                    "message": f"Invalid home latitude ({lat}) or longitude ({lon}).",
-                },
-            }
-
-        if home_elev_m is not None:
-            elev_m = float(home_elev_m)
-        elif home_lat is not None or home_lon is not None:
-            elev_m = _synthetic_vermont_elevation_fn(lat, lon)
-        else:
-            elev_m = prefs.home_elev_m
-
-        eff_preset = (client_preset or "SENSECAP_T1000E").strip().upper()
-        eff_env = (client_env or "OUTDOOR_CLEAR").strip().upper()
-        if eff_env not in CLIENT_ENVIRONMENT_PROFILES:
-            return {
-                "ok": False,
-                "error": {
-                    "code": "UNKNOWN_CLIENT_ENV",
-                    "message": (
-                        f"Unknown client_env '{client_env}'. "
-                        f"Available: {sorted(CLIENT_ENVIRONMENT_PROFILES.keys())}"
-                    ),
-                },
-            }
-
-        env_prof = CLIENT_ENVIRONMENT_PROFILES[eff_env]
-        agl_m = float(home_height_agl_m) if home_height_agl_m is not None else env_prof.default_agl_m
-        eff_protocol = (protocol_profile or "MESHTASTIC_LONGFAST").strip().upper()
-        eff_season = (season_profile or "SUMMER_FOLIAGE").strip().upper()
-
-        radio_res = build_radio_config(
-            hardware_id=eff_preset,
-            protocol_id=eff_protocol,
-            season_id=eff_season,
-        )
-        if not radio_res.ok or radio_res.value is None:
-            return {
-                "ok": False,
-                "error": {
-                    "code": radio_res.error.code if radio_res.error else "RADIO_CONFIG_ERROR",
-                    "message": (
-                        radio_res.error.message
-                        if radio_res.error
-                        else "Failed to resolve client radio preset."
-                    ),
-                },
-            }
-
-        nodes = registry.list_nodes()
-        if not nodes:
-            _, candidates = load_regional_fixtures(region=prefs.last_region or "vt_chittenden")
-            registry.seed_candidates(candidates)
-            nodes = registry.list_nodes()
-
-        reach_res = evaluate_home_node_reach(
-            home_coord=Coordinate(lat=lat, lon=lon, elevation_m=elev_m),
-            home_height_agl_m=agl_m,
-            nodes=nodes,
-            client_radio=radio_res.value,
-            client_env_loss_db=env_prof.clutter_loss_db,
-            protocol_id=eff_protocol,
-            season_id=eff_season,
-            elevation_fn=_synthetic_vermont_elevation_fn,
-        )
-        if not reach_res.ok or reach_res.value is None:
-            return {
-                "ok": False,
-                "error": {
-                    "code": reach_res.error.code if reach_res.error else "REACH_EVALUATION_FAILED",
-                    "message": (
-                        reach_res.error.message
-                        if reach_res.error
-                        else "Home reachability evaluation failed."
-                    ),
-                },
-            }
-
-        report_dict = reach_res.value.model_dump(mode="json")
-        return {
-            "ok": True,
-            "action": "check_reach",
-            "client_preset": eff_preset,
-            "client_env": eff_env,
-            "client_env_loss_db": env_prof.clutter_loss_db,
-            "protocol_profile": eff_protocol,
-            "season_profile": eff_season,
-            **report_dict,
-            "report": report_dict,
-        }
-
-    else:
-        return {
-            "ok": False,
-            "error": {
-                "code": "INVALID_ACTION",
-                "message": (
-                    f"Unknown action: '{action}'. "
-                    "Valid actions: list, update_status, set_home, get_preferences, "
-                    "reconcile_dismantled, export_pack, import_pack, check_reach"
-                ),
-            },
-        }
-
 
 MCP_TOOLS_MANIFEST: List[Dict[str, Any]] = [
     {
@@ -1695,122 +715,14 @@ MCP_PROMPTS_MANIFEST: List[Dict[str, Any]] = [
 ]
 
 
-def _read_resource_content(uri: str, db_path: Optional[str] = None) -> Optional[str]:
-    """Load resource payload text for a given MeshScout resource URI."""
-    norm_uri = uri.strip().rstrip("/")
-    if norm_uri == "meshscout://sites/all":
-        _, all_sites = load_regional_fixtures(region="vt_statewide")
-        return json.dumps([s.model_dump(mode="json") for s in all_sites], indent=2)
-
-    if norm_uri == "meshscout://presets/hardware":
-        hw = {k: v.model_dump(mode="json") for k, v in HARDWARE_PRESETS.items()}
-        payload: Dict[str, Any] = {
-            **hw,
-            "hardware_presets": hw,
-            "client_environment_profiles": {
-                k: v.model_dump(mode="json") for k, v in CLIENT_ENVIRONMENT_PROFILES.items()
-            },
-            "site_noise_penalties_db": {
-                k.value: v for k, v in SITE_NOISE_PENALTIES_DB.items()
-            },
-        }
-        return json.dumps(payload, indent=2)
-
-    if norm_uri == "meshscout://presets/protocols":
-        protos = {k: v.model_dump(mode="json") for k, v in PROTOCOL_PROFILES.items()}
-        return json.dumps(protos, indent=2)
-
-    if norm_uri == "meshscout://state/living-mesh":
-        reg = LivingMeshRegistry(db_path=db_path)
-        nodes = reg.list_nodes()
-        payload = {
-            "preferences": reg.get_preferences().model_dump(mode="json"),
-            "nodes": [n.model_dump(mode="json") for n in nodes],
-            "total_nodes": len(nodes),
-        }
-        return json.dumps(payload, indent=2)
-
-    if norm_uri == "meshscout://fixtures/vt_counties":
-        if VT_14_COUNTIES_FIXTURE.exists():
-            counties_data = json.loads(VT_14_COUNTIES_FIXTURE.read_text(encoding="utf-8"))
-        else:
-            counties_data = {
-                "counties": list_vermont_counties(),
-                "sites": [],
-            }
-        return json.dumps(counties_data, indent=2)
-
-    if norm_uri == "meshscout://presets/site-architectures":
-        arch_data = {k.value: v.model_dump(mode="json") for k, v in COMMUNITY_SITE_ARCHETYPES.items()}
-        return json.dumps(arch_data, indent=2)
-
-    if norm_uri == "meshscout://regulatory/north-america":
-        from meshscout.adapters.regions import list_north_america_regions
-        return json.dumps(list_north_america_regions(), indent=2)
-
-    if norm_uri == "meshscout://packs/installed":
-        from meshscout.core.packs import list_installed_packs as core_list_installed_packs
-        from meshscout.core.tower_registry import UnifiedTowerRegistry
-        with UnifiedTowerRegistry(db_path=db_path) as reg:
-            packs = core_list_installed_packs(reg)
-        return json.dumps(packs, indent=2)
-
-    return None
+def _jsonrpc_error(req_id: Any, code: int, message: str) -> Dict[str, Any]:
+    """Construct a JSON-RPC 2.0 error envelope."""
+    return {"jsonrpc": "2.0", "id": req_id, "error": {"code": code, "message": message}}
 
 
-def _render_prompt(name: str, arguments: Dict[str, Any]) -> Optional[Tuple[str, str]]:
-    """Render an MCP prompt by name and arguments into (description, text)."""
-    clean_name = name.strip().lower()
-    if clean_name == "design_regional_emergency_backbone":
-        desc = "Design an off-grid resilient emergency communications mesh backbone across mountain summits and municipal hubs."
-        region = str(arguments.get("region") or "vt_chittenden")
-        target_cov = str(arguments.get("target_coverage") or "0.90")
-        max_rep = str(arguments.get("max_repeaters") or "5")
-        text = (
-            f"Please design a regional emergency mesh backbone for region '{region}' targeting "
-            f"{target_cov} coverage with at most {max_rep} repeater high-sites.\n\n"
-            "Follow this MeshScout workflow:\n"
-            "1. Scout candidate summit and repeater locations using `scout_repeater_sites`.\n"
-            "2. Evaluate point-to-point link budgets and Fresnel clearance between selected nodes using `evaluate_link_budget`.\n"
-            "3. Inspect RF co-location and 900 MHz desense risks using `inspect_site_feasibility`.\n"
-            "4. Consult `meshscout://presets/site-architectures` and enforce the Split-Horizon principle on all Tier 1 Alpine Summits: strictly prohibit single-radio co-channel repeating on high summits.\n"
-            "5. Determine optimal node operational roles and compute airtime using `advise_node_role_and_airtime`.\n"
-            "6. Evaluate summit-to-summit backhaul decoupling using `recommend_backhaul_architecture` (mandating Dual-Radio Split-Channel Bridge with 3.0m vertical mast isolation or Reticulum Layer 3 routing for high summits).\n"
-            "7. Verify off-grid winter solstice solar survival under sub-zero storm streaks using `simulate_winter_solar_survival`."
-        )
-        return desc, text
-
-    if clean_name == "audit_channel_contention":
-        desc = "Audit LoRa channel airtime contention, duty cycle saturation, and multi-hop flood storm risks."
-        site_id = str(arguments.get("site_id") or "VT-PEAK-01")
-        exposed_pop = str(arguments.get("exposed_population") or "5000")
-        protocol = str(arguments.get("protocol") or "Meshtastic")
-        text = (
-            f"Audit LoRa channel airtime contention, duty cycle saturation, and multi-hop flood storm risks "
-            f"for site '{site_id}' with exposed population {exposed_pop} using protocol '{protocol}'.\n\n"
-            "Follow this MeshScout workflow:\n"
-            "1. Run `advise_node_role_and_airtime` to compute expected hourly packet volume and airtime consumption.\n"
-            "2. If channel utilization exceeds threshold, advise transitioning to ROUTER_LATE or CLIENT role.\n"
-            "3. Run `recommend_backhaul_architecture` to determine if dual-radio Pi bridging or microwave IP is required to offload backbone traffic."
-        )
-        return desc, text
-
-    if clean_name == "prepare_selectboard_pitch":
-        desc = "Prepare a 1-page host brief and presentation pitch for a municipal selectboard or landowner."
-        site_id = str(arguments.get("site_id") or "VT-PEAK-01")
-        town_name = str(arguments.get("town_name") or "Burlington")
-        contact_org = str(arguments.get("contact_org") or "Vermont Community Emergency Mesh Initiative")
-        text = (
-            f"Prepare a civic host brief and landowner reassurance pitch for candidate site '{site_id}' in {town_name} "
-            f"on behalf of '{contact_org}'.\n\n"
-            "Follow this MeshScout workflow:\n"
-            "1. Inspect site feasibility and ownership score using `inspect_site_feasibility`.\n"
-            "2. Generate printable HTML landowner pitch sheet using `generate_landowner_brief` with site_id '{site_id}' and contact_org '{contact_org}'.\n"
-            "3. Present key civic assurances: zero RF interference with public safety, ultra-low power emission (<1W), battery/solar independence, and zero municipal cost."
-        )
-        return desc, text
-
-    return None
+def _jsonrpc_result(req_id: Any, result: Dict[str, Any]) -> Dict[str, Any]:
+    """Construct a JSON-RPC 2.0 success envelope."""
+    return {"jsonrpc": "2.0", "id": req_id, "result": result}
 
 
 class MeshScoutMCPServer:
@@ -1836,6 +748,16 @@ class MeshScoutMCPServer:
             "evaluate_backbone_resilience": evaluate_backbone_resilience,
             "plan_tiered_rf_fabric": plan_tiered_rf_fabric,
         }
+        self._rpc_methods: Dict[str, Callable[[Any, Dict[str, Any]], Dict[str, Any]]] = {
+            "ping": self._rpc_ping,
+            "initialize": self._rpc_initialize,
+            "tools/list": self._rpc_tools_list,
+            "tools/call": self._rpc_tools_call,
+            "resources/list": self._rpc_resources_list,
+            "resources/read": self._rpc_resources_read,
+            "prompts/list": self._rpc_prompts_list,
+            "prompts/get": self._rpc_prompts_get,
+        }
 
     def _dispatch_manage_living_mesh_state(self, **kwargs: Any) -> Dict[str, Any]:
         if self.db_path is not None:
@@ -1851,185 +773,95 @@ class MeshScoutMCPServer:
             kwargs.pop("db_path", None)
         return list_region_packs(**kwargs)
 
+    def _rpc_ping(self, req_id: Any, _params: Dict[str, Any]) -> Dict[str, Any]:
+        return _jsonrpc_result(req_id, {})
+
+    def _rpc_initialize(self, req_id: Any, _params: Dict[str, Any]) -> Dict[str, Any]:
+        return _jsonrpc_result(
+            req_id,
+            {
+                "protocolVersion": "2024-11-05",
+                "capabilities": {"tools": {}, "resources": {}, "prompts": {}},
+                "serverInfo": {"name": "meshscout-mcp", "version": "0.1.0"},
+            },
+        )
+
+    def _rpc_tools_list(self, req_id: Any, _params: Dict[str, Any]) -> Dict[str, Any]:
+        return _jsonrpc_result(req_id, {"tools": MCP_TOOLS_MANIFEST})
+
+    def _rpc_tools_call(self, req_id: Any, params: Dict[str, Any]) -> Dict[str, Any]:
+        tool_name = params.get("name")
+        arguments = params.get("arguments") or {}
+        handler = self._handlers.get(str(tool_name))
+        if handler is None or tool_name not in self._handlers:
+            return _jsonrpc_error(req_id, -32601, f"Unknown tool '{tool_name}'")
+        try:
+            payload = handler(**arguments)
+            return _jsonrpc_result(
+                req_id,
+                {
+                    "content": [{"type": "text", "text": json.dumps(payload, indent=2)}],
+                    "structuredContent": payload,
+                    "isError": not payload.get("ok", True),
+                },
+            )
+        except Exception as exc:
+            return _jsonrpc_error(req_id, -32602, f"Tool execution error in '{tool_name}': {exc}")
+
+    def _rpc_resources_list(self, req_id: Any, _params: Dict[str, Any]) -> Dict[str, Any]:
+        return _jsonrpc_result(req_id, {"resources": MCP_RESOURCES_MANIFEST})
+
+    def _rpc_resources_read(self, req_id: Any, params: Dict[str, Any]) -> Dict[str, Any]:
+        uri = str(params.get("uri") or "").strip()
+        content = _read_resource_content(uri, db_path=self.db_path)
+        if content is None:
+            return _jsonrpc_error(req_id, -32602, f"Resource not found: '{uri}'")
+        return _jsonrpc_result(
+            req_id,
+            {"contents": [{"uri": uri, "mimeType": "application/json", "text": content}]},
+        )
+
+    def _rpc_prompts_list(self, req_id: Any, _params: Dict[str, Any]) -> Dict[str, Any]:
+        return _jsonrpc_result(req_id, {"prompts": MCP_PROMPTS_MANIFEST})
+
+    def _rpc_prompts_get(self, req_id: Any, params: Dict[str, Any]) -> Dict[str, Any]:
+        name = str(params.get("name") or "").strip()
+        arguments = params.get("arguments") or {}
+        rendered = _render_prompt(name, arguments)
+        if rendered is None:
+            return _jsonrpc_error(req_id, -32602, f"Prompt not found: '{name}'")
+        desc, prompt_text = rendered
+        return _jsonrpc_result(
+            req_id,
+            {
+                "description": desc,
+                "messages": [{"role": "user", "content": {"type": "text", "text": prompt_text}}],
+            },
+        )
+
+    def _handle_batch(self, batch: List[Any]) -> Optional[Any]:
+        if not batch:
+            return _jsonrpc_error(None, -32600, "Invalid Request: empty batch")
+        responses = [res for item in batch if (res := self.handle_request(item)) is not None]
+        return responses if responses else None
+
     def handle_request(self, request: Any) -> Optional[Any]:
         """Process a JSON-RPC 2.0 request (dict, batch list, or malformed) and return response."""
         if isinstance(request, list):
-            if not request:
-                return {
-                    "jsonrpc": "2.0",
-                    "id": None,
-                    "error": {"code": -32600, "message": "Invalid Request: empty batch"},
-                }
-            responses = []
-            for item in request:
-                res = self.handle_request(item)
-                if res is not None:
-                    responses.append(res)
-            return responses if responses else None
-
+            return self._handle_batch(request)
         if not isinstance(request, dict):
-            return {
-                "jsonrpc": "2.0",
-                "id": None,
-                "error": {"code": -32600, "message": "Invalid Request: expected object"},
-            }
+            return _jsonrpc_error(None, -32600, "Invalid Request: expected object")
 
-        is_notification = "id" not in request
-        req_id = request.get("id")
-        method = request.get("method", "")
-        params = request.get("params") or {}
-
-        # Notifications (no id member or notifications/* method) must not return a response
-        if is_notification or method.startswith("notifications/"):
+        method = str(request.get("method", ""))
+        if "id" not in request or method.startswith("notifications/"):
             return None
 
-        if method == "ping":
-            return {
-                "jsonrpc": "2.0",
-                "id": req_id,
-                "result": {},
-            }
-
-        if method == "initialize":
-            return {
-                "jsonrpc": "2.0",
-                "id": req_id,
-                "result": {
-                    "protocolVersion": "2024-11-05",
-                    "capabilities": {
-                        "tools": {},
-                        "resources": {},
-                        "prompts": {},
-                    },
-                    "serverInfo": {"name": "meshscout-mcp", "version": "0.1.0"},
-                },
-            }
-
-        if method == "tools/list":
-            return {
-                "jsonrpc": "2.0",
-                "id": req_id,
-                "result": {"tools": MCP_TOOLS_MANIFEST},
-            }
-
-        if method == "tools/call":
-            tool_name = params.get("name")
-            arguments = params.get("arguments") or {}
-            if tool_name not in self._handlers:
-                return {
-                    "jsonrpc": "2.0",
-                    "id": req_id,
-                    "error": {
-                        "code": -32601,
-                        "message": f"Unknown tool '{tool_name}'",
-                    },
-                }
-            try:
-                payload = self._handlers[tool_name](**arguments)
-                is_error = not payload.get("ok", True)
-                return {
-                    "jsonrpc": "2.0",
-                    "id": req_id,
-                    "result": {
-                        "content": [
-                            {
-                                "type": "text",
-                                "text": json.dumps(payload, indent=2),
-                            }
-                        ],
-                        "structuredContent": payload,
-                        "isError": is_error,
-                    },
-                }
-            except Exception as exc:
-                return {
-                    "jsonrpc": "2.0",
-                    "id": req_id,
-                    "error": {
-                        "code": -32602,
-                        "message": f"Tool execution error in '{tool_name}': {exc}",
-                    },
-                }
-
-        if method == "resources/list":
-            return {
-                "jsonrpc": "2.0",
-                "id": req_id,
-                "result": {"resources": MCP_RESOURCES_MANIFEST},
-            }
-
-        if method == "resources/read":
-            uri = str(params.get("uri") or "").strip()
-            content = _read_resource_content(uri, db_path=self.db_path)
-            if content is None:
-                return {
-                    "jsonrpc": "2.0",
-                    "id": req_id,
-                    "error": {
-                        "code": -32602,
-                        "message": f"Resource not found: '{uri}'",
-                    },
-                }
-            return {
-                "jsonrpc": "2.0",
-                "id": req_id,
-                "result": {
-                    "contents": [
-                        {
-                            "uri": uri,
-                            "mimeType": "application/json",
-                            "text": content,
-                        }
-                    ]
-                },
-            }
-
-        if method == "prompts/list":
-            return {
-                "jsonrpc": "2.0",
-                "id": req_id,
-                "result": {"prompts": MCP_PROMPTS_MANIFEST},
-            }
-
-        if method == "prompts/get":
-            name = str(params.get("name") or "").strip()
-            arguments = params.get("arguments") or {}
-            rendered = _render_prompt(name, arguments)
-            if rendered is None:
-                return {
-                    "jsonrpc": "2.0",
-                    "id": req_id,
-                    "error": {
-                        "code": -32602,
-                        "message": f"Prompt not found: '{name}'",
-                    },
-                }
-            desc, prompt_text = rendered
-            return {
-                "jsonrpc": "2.0",
-                "id": req_id,
-                "result": {
-                    "description": desc,
-                    "messages": [
-                        {
-                            "role": "user",
-                            "content": {
-                                "type": "text",
-                                "text": prompt_text,
-                            },
-                        }
-                    ],
-                },
-            }
-
-        return {
-            "jsonrpc": "2.0",
-            "id": req_id,
-            "error": {
-                "code": -32601,
-                "message": f"Method not found: '{method}'",
-            },
-        }
+        req_id = request.get("id")
+        params = request.get("params") or {}
+        rpc_handler = self._rpc_methods.get(method)
+        if rpc_handler is None:
+            return _jsonrpc_error(req_id, -32601, f"Method not found: '{method}'")
+        return rpc_handler(req_id, params)
 
     def run_stdio(self) -> None:
         """Run the MCP server loop over standard input/output."""
@@ -2040,12 +872,7 @@ class MeshScoutMCPServer:
             try:
                 req = json.loads(line)
             except json.JSONDecodeError as exc:
-                err_resp = {
-                    "jsonrpc": "2.0",
-                    "id": None,
-                    "error": {"code": -32700, "message": f"Parse error: {exc}"},
-                }
-                sys.stdout.write(json.dumps(err_resp) + "\n")
+                sys.stdout.write(json.dumps(_jsonrpc_error(None, -32700, f"Parse error: {exc}")) + "\n")
                 sys.stdout.flush()
                 continue
 
@@ -2054,10 +881,6 @@ class MeshScoutMCPServer:
                 sys.stdout.write(json.dumps(resp) + "\n")
                 sys.stdout.flush()
 
-
-# ---------------------------------------------------------------------------
-# Day-0 MCP Domain Capability Registry & Invariant Verification
-# ---------------------------------------------------------------------------
 
 DOMAIN_CAPABILITY_MAP: Dict[str, Dict[str, Any]] = {
     "core.contracts": {
@@ -2211,24 +1034,15 @@ DOMAIN_CAPABILITY_MAP: Dict[str, Dict[str, Any]] = {
 def verify_domain_mcp_coverage(
     server: Optional[MeshScoutMCPServer] = None,
 ) -> Tuple[bool, List[str]]:
-    """Programmatically verify all mapped tools and resources exist in the server manifest and are properly bound to handlers.
-
-    Returns:
-        (is_valid, list_of_issues): Boolean flag indicating 100% coverage and list of any discrepancy descriptions.
-    """
-    if server is None:
-        server = MeshScoutMCPServer()
-
+    """Verify all mapped tools and resources exist in manifests and bind callable handlers."""
+    srv = server or MeshScoutMCPServer()
     manifest_tool_names = {t["name"] for t in MCP_TOOLS_MANIFEST}
     manifest_resource_uris = {r["uri"] for r in MCP_RESOURCES_MANIFEST}
-    handler_tool_names = set(server._handlers.keys())
-
     issues: List[str] = []
 
     for domain_key, capability in DOMAIN_CAPABILITY_MAP.items():
         tools = capability.get("tools", [])
         resources = capability.get("resources", [])
-
         if not tools and not resources:
             issues.append(f"Domain '{domain_key}' specifies neither tools nor resources.")
 
@@ -2237,11 +1051,11 @@ def verify_domain_mcp_coverage(
                 issues.append(
                     f"Domain '{domain_key}' references tool '{tool_name}' which is missing from MCP_TOOLS_MANIFEST."
                 )
-            if tool_name not in handler_tool_names:
+            if tool_name not in srv._handlers:
                 issues.append(
                     f"Domain '{domain_key}' references tool '{tool_name}' which has no handler registered in MeshScoutMCPServer."
                 )
-            elif not callable(server._handlers.get(tool_name)):
+            elif not callable(srv._handlers.get(tool_name)):
                 issues.append(
                     f"Domain '{domain_key}' references tool '{tool_name}' whose handler in MeshScoutMCPServer is not callable."
                 )
@@ -2252,7 +1066,7 @@ def verify_domain_mcp_coverage(
                     f"Domain '{domain_key}' references resource '{resource_uri}' which is missing from MCP_RESOURCES_MANIFEST."
                 )
             content = _read_resource_content(resource_uri)
-            if content is None or len(content.strip()) == 0:
+            if content is None or not content.strip():
                 issues.append(
                     f"Domain '{domain_key}' references resource '{resource_uri}' which returned empty or invalid content."
                 )
@@ -2260,122 +1074,103 @@ def verify_domain_mcp_coverage(
     return len(issues) == 0, issues
 
 
+_FASTMCP_TOOL_FUNCTIONS: Tuple[Callable[..., Any], ...] = (
+    scout_repeater_sites,
+    evaluate_link_budget,
+    inspect_site_feasibility,
+    advise_node_role_and_airtime,
+    recommend_backhaul_architecture,
+    provision_node_radio,
+    simulate_winter_solar_survival,
+    analyze_mesh_coverage_gaps,
+    calibrate_empirical_clutter,
+    generate_landowner_brief,
+    stage_offline_field_kit,
+    manage_living_mesh_state,
+    advise_eirp,
+    list_region_packs,
+    evaluate_backbone_resilience,
+    plan_tiered_rf_fabric,
+)
+
+_FASTMCP_RESOURCE_SPECS: Tuple[Tuple[str, str], ...] = (
+    ("meshscout://sites/all", "[]"),
+    ("meshscout://presets/hardware", "{}"),
+    ("meshscout://presets/protocols", "{}"),
+    ("meshscout://state/living-mesh", "{}"),
+    ("meshscout://fixtures/vt_counties", "{}"),
+    ("meshscout://presets/site-architectures", "{}"),
+    ("meshscout://regulatory/north-america", "{}"),
+    ("meshscout://packs/installed", "[]"),
+)
+
+
+def _bind_fastmcp_resource(mcp: Any, uri: str, fallback: str) -> None:
+    """Register a single JSON resource URI on a FastMCP instance."""
+
+    @mcp.resource(uri, mime_type="application/json")
+    def _resource_reader() -> str:
+        return _read_resource_content(uri) or fallback
+
+
+def _register_fastmcp_prompts(mcp: Any) -> None:
+    """Register the three MeshScout tactical planning prompts on a FastMCP instance."""
+
+    @mcp.prompt("design_regional_emergency_backbone")
+    def prompt_design_backbone(
+        region: str = "vt_chittenden",
+        target_coverage: str = "0.90",
+        max_repeaters: str = "5",
+    ) -> str:
+        res = _render_prompt(
+            "design_regional_emergency_backbone",
+            {"region": region, "target_coverage": target_coverage, "max_repeaters": max_repeaters},
+        )
+        return res[1] if res else ""
+
+    @mcp.prompt("audit_channel_contention")
+    def prompt_audit_channel(
+        site_id: str = "VT-PEAK-01",
+        exposed_population: str = "5000",
+        protocol: str = "Meshtastic",
+    ) -> str:
+        res = _render_prompt(
+            "audit_channel_contention",
+            {"site_id": site_id, "exposed_population": exposed_population, "protocol": protocol},
+        )
+        return res[1] if res else ""
+
+    @mcp.prompt("prepare_selectboard_pitch")
+    def prompt_selectboard_pitch(
+        site_id: str = "VT-PEAK-01",
+        town_name: str = "Burlington",
+        contact_org: str = "Vermont Community Emergency Mesh Initiative",
+    ) -> str:
+        res = _render_prompt(
+            "prepare_selectboard_pitch",
+            {"site_id": site_id, "town_name": town_name, "contact_org": contact_org},
+        )
+        return res[1] if res else ""
+
+
 def create_fastmcp_app(host: str = "127.0.0.1", port: int = 8000) -> Any:
     """Create a FastMCP application instance if the `mcp` package is installed."""
     try:
         from mcp.server.fastmcp import FastMCP  # type: ignore[import-not-found]
-
-        try:
-            mcp = FastMCP("meshscout", host=host, port=port)
-        except TypeError:
-            mcp = FastMCP("meshscout")
-            if hasattr(mcp, "settings"):
-                mcp.settings.host = host
-                mcp.settings.port = port
-        mcp.tool()(scout_repeater_sites)
-        mcp.tool()(evaluate_link_budget)
-        mcp.tool()(inspect_site_feasibility)
-        mcp.tool()(advise_node_role_and_airtime)
-        mcp.tool()(recommend_backhaul_architecture)
-        mcp.tool()(provision_node_radio)
-        mcp.tool()(simulate_winter_solar_survival)
-        mcp.tool()(analyze_mesh_coverage_gaps)
-        mcp.tool()(calibrate_empirical_clutter)
-        mcp.tool()(generate_landowner_brief)
-        mcp.tool()(stage_offline_field_kit)
-        mcp.tool()(manage_living_mesh_state)
-        mcp.tool()(advise_eirp)
-        mcp.tool()(list_region_packs)
-        mcp.tool()(evaluate_backbone_resilience)
-        mcp.tool()(plan_tiered_rf_fabric)
-
-        @mcp.resource("meshscout://sites/all", mime_type="application/json")
-        def resource_sites_all() -> str:
-            """All statewide candidate repeater and high-site locations in Vermont."""
-            content = _read_resource_content("meshscout://sites/all")
-            return content or "[]"
-
-        @mcp.resource("meshscout://presets/hardware", mime_type="application/json")
-        def resource_presets_hardware() -> str:
-            """LoRa radio hardware presets, client environment clutter profiles, and site noise penalties."""
-            content = _read_resource_content("meshscout://presets/hardware")
-            return content or "{}"
-
-        @mcp.resource("meshscout://presets/protocols", mime_type="application/json")
-        def resource_presets_protocols() -> str:
-            """Meshtastic, MeshCore, and Reticulum protocol RF configurations."""
-            content = _read_resource_content("meshscout://presets/protocols")
-            return content or "{}"
-
-        @mcp.resource("meshscout://state/living-mesh", mime_type="application/json")
-        def resource_state_living_mesh() -> str:
-            """Current registered club nodes, active deployment status, and workspace preferences."""
-            content = _read_resource_content("meshscout://state/living-mesh")
-            return content or "{}"
-
-        @mcp.resource("meshscout://fixtures/vt_counties", mime_type="application/json")
-        def resource_fixtures_vt_counties() -> str:
-            """Vermont 14 counties reference fixture and candidate sites."""
-            content = _read_resource_content("meshscout://fixtures/vt_counties")
-            return content or "{}"
-
-        @mcp.resource("meshscout://presets/site-architectures", mime_type="application/json")
-        def resource_presets_site_architectures() -> str:
-            """Community Site Deployment Archetypes & Protocol Mappings."""
-            content = _read_resource_content("meshscout://presets/site-architectures")
-            return content or "{}"
-
-        @mcp.resource("meshscout://regulatory/north-america", mime_type="application/json")
-        def resource_regulatory_north_america() -> str:
-            """North America Regulatory Reference."""
-            content = _read_resource_content("meshscout://regulatory/north-america")
-            return content or "{}"
-
-        @mcp.resource("meshscout://packs/installed", mime_type="application/json")
-        def resource_packs_installed() -> str:
-            """Catalog of currently installed regional tower packs and source provenance."""
-            content = _read_resource_content("meshscout://packs/installed")
-            return content or "[]"
-
-        @mcp.prompt("design_regional_emergency_backbone")
-        def prompt_design_backbone(
-            region: str = "vt_chittenden",
-            target_coverage: str = "0.90",
-            max_repeaters: str = "5",
-        ) -> str:
-            """Design an off-grid resilient emergency communications mesh backbone across mountain summits and municipal hubs."""
-            res = _render_prompt(
-                "design_regional_emergency_backbone",
-                {"region": region, "target_coverage": target_coverage, "max_repeaters": max_repeaters},
-            )
-            return res[1] if res else ""
-
-        @mcp.prompt("audit_channel_contention")
-        def prompt_audit_channel(
-            site_id: str = "VT-PEAK-01",
-            exposed_population: str = "5000",
-            protocol: str = "Meshtastic",
-        ) -> str:
-            """Audit LoRa channel airtime contention, duty cycle saturation, and multi-hop flood storm risks."""
-            res = _render_prompt(
-                "audit_channel_contention",
-                {"site_id": site_id, "exposed_population": exposed_population, "protocol": protocol},
-            )
-            return res[1] if res else ""
-
-        @mcp.prompt("prepare_selectboard_pitch")
-        def prompt_selectboard_pitch(
-            site_id: str = "VT-PEAK-01",
-            town_name: str = "Burlington",
-            contact_org: str = "Vermont Community Emergency Mesh Initiative",
-        ) -> str:
-            """Prepare a 1-page host brief and presentation pitch for a municipal selectboard or landowner."""
-            res = _render_prompt(
-                "prepare_selectboard_pitch",
-                {"site_id": site_id, "town_name": town_name, "contact_org": contact_org},
-            )
-            return res[1] if res else ""
-
-        return mcp
     except ImportError:
         return MeshScoutMCPServer()
+
+    try:
+        mcp = FastMCP("meshscout", host=host, port=port)
+    except TypeError:
+        mcp = FastMCP("meshscout")
+        if hasattr(mcp, "settings"):
+            mcp.settings.host = host
+            mcp.settings.port = port
+
+    for tool_fn in _FASTMCP_TOOL_FUNCTIONS:
+        mcp.tool()(tool_fn)
+    for uri, fallback in _FASTMCP_RESOURCE_SPECS:
+        _bind_fastmcp_resource(mcp, uri, fallback)
+    _register_fastmcp_prompts(mcp)
+    return mcp

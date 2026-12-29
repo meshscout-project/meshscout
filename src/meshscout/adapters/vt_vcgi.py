@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from enum import Enum
 import json
+import logging
 from pathlib import Path
 import re
 import urllib.error
@@ -30,6 +31,8 @@ from meshscout.core.contracts import (
     SiteCandidate,
     SiteType,
 )
+
+logger = logging.getLogger(__name__)
 
 VERMONT_STATE_BOUNDS = RegionalBounds(
     name="Vermont_Statewide",
@@ -592,8 +595,8 @@ class VCGIRegionalAdapter(RegionalAdapterBase):
                 if records:
                     candidates = self.parse_records(records, bounds=effective_bounds)
                     return Result[List[SiteCandidate]].success(candidates)
-            except Exception:
-                pass
+            except (OSError, json.JSONDecodeError, ValueError, MeshScoutError) as fallback_exc:
+                logger.debug("VCGI offline fallback load failed: %s", fallback_exc)
 
             return Result[List[SiteCandidate]].fail(
                 code="ARCGIS_REST_FETCH_FAILED",

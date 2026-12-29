@@ -7,6 +7,7 @@ and Reticulum Network Stack (RNS), generating URL/CLI payloads and embedded SVG 
 from __future__ import annotations
 
 import base64
+import binascii
 from enum import Enum
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 from pydantic import BaseModel, Field
@@ -535,7 +536,7 @@ def encode_meshtastic_channel_url(channel_name: str = "MeshScout", psk_override:
         if isinstance(psk_override, str):
             try:
                 psk_bytes = base64.b64decode(psk_override, validate=True)
-            except Exception:
+            except (binascii.Error, ValueError):
                 psk_bytes = psk_override.encode("utf-8")
         else:
             psk_bytes = bytes(psk_override)

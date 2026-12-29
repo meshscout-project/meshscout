@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from enum import Enum
 import json
+import logging
 from pathlib import Path
 import re
 import sqlite3
@@ -23,6 +24,7 @@ from meshscout.core.contracts import (
 )
 
 SCHEMA_VERSION: int = 2
+logger = logging.getLogger(__name__)
 
 
 class FrictionTier(int, Enum):
@@ -659,6 +661,37 @@ class UnifiedTowerRegistry:
                 (pack_id, region_code, pack_version, schema_version, sha256, licenses_json),
             )
 
+    @staticmethod
+    def _parse_pack_licenses(licenses_json: Any, region_code: Any) -> List[str]:
+        """Extract deduplicated license identifiers from stored JSON metadata."""
+        if not licenses_json:
+            return []
+        try:
+            lic_data = json.loads(licenses_json)
+            if isinstance(lic_data, list):
+                licenses = [s.get("license") for s in lic_data if isinstance(s, dict) and s.get("license")]
+                return list(dict.fromkeys(licenses))
+        except (json.JSONDecodeError, TypeError, ValueError) as exc:
+            logger.debug("Skipping malformed licenses_json for region %s: %s", region_code, exc)
+        return []
+
+    @staticmethod
+    def _resolve_pack_row_bounds(row_dict: Dict[str, Any]) -> Optional[Dict[str, float]]:
+        """Build bounding box from aggregated coordinates or regional fallback."""
+        coords = (row_dict.get("min_lat"), row_dict.get("max_lat"), row_dict.get("min_lon"), row_dict.get("max_lon"))
+        if all(val is not None for val in coords):
+            return {"min_lat": float(coords[0]), "max_lat": float(coords[1]), "min_lon": float(coords[2]), "max_lon": float(coords[3])}
+        if not row_dict.get("region_code"):
+            return None
+        try:
+            from meshscout.adapters.regions import get_state_info
+            st = get_state_info(row_dict["region_code"], include_national=True)
+            if st and st.bounds:
+                return {"min_lat": float(st.bounds.min_lat), "max_lat": float(st.bounds.max_lat), "min_lon": float(st.bounds.min_lon), "max_lon": float(st.bounds.max_lon)}
+        except (ImportError, OSError, ValueError, TypeError) as exc:
+            logger.debug("Unable to resolve bounds for region %s: %s", row_dict.get("region_code"), exc)
+        return None
+
     def list_installed_packs(self) -> List[Dict[str, Any]]:
         """List all installed packs with provenance metadata, tower counts, licenses, and bounds."""
         cursor = self.conn.cursor()
@@ -677,51 +710,9 @@ class UnifiedTowerRegistry:
         results = []
         for row in cursor.fetchall():
             d = dict(row)
-            # Parse licenses if present
-            licenses = []
-            if d.get("licenses_json"):
-                try:
-                    lic_data = json.loads(d["licenses_json"])
-                    if isinstance(lic_data, list):
-                        licenses = [
-                            s.get("license") for s in lic_data
-                            if isinstance(s, dict) and s.get("license")
-                        ]
-                except Exception:
-                    pass
-            d["licenses"] = list(dict.fromkeys(licenses))
+            d["licenses"] = self._parse_pack_licenses(d.get("licenses_json"), d.get("region_code"))
             d["site_count"] = d.get("row_count", 0)
-
-            # Compute bounding box
-            if (
-                d.get("min_lat") is not None
-                and d.get("max_lat") is not None
-                and d.get("min_lon") is not None
-                and d.get("max_lon") is not None
-            ):
-                d["bounds"] = {
-                    "min_lat": float(d["min_lat"]),
-                    "max_lat": float(d["max_lat"]),
-                    "min_lon": float(d["min_lon"]),
-                    "max_lon": float(d["max_lon"]),
-                }
-            elif d.get("region_code"):
-                try:
-                    from meshscout.adapters.regions import get_state_info
-                    st = get_state_info(d["region_code"], include_national=True)
-                    if st and st.bounds:
-                        d["bounds"] = {
-                            "min_lat": float(st.bounds.min_lat),
-                            "max_lat": float(st.bounds.max_lat),
-                            "min_lon": float(st.bounds.min_lon),
-                            "max_lon": float(st.bounds.max_lon),
-                        }
-                    else:
-                        d["bounds"] = None
-                except Exception:
-                    d["bounds"] = None
-            else:
-                d["bounds"] = None
+            d["bounds"] = self._resolve_pack_row_bounds(d)
             results.append(d)
         return results
 
@@ -730,16 +721,16 @@ class UnifiedTowerRegistry:
         if self._conn is not None:
             try:
                 self._conn.close()
-            except Exception:
-                pass
+            except (sqlite3.Error, OSError) as exc:
+                logger.debug("Error closing tower registry SQLite connection: %s", exc)
             finally:
                 self._conn = None
 
     def __del__(self) -> None:
         try:
             self.close()
-        except Exception:
-            pass
+        except (sqlite3.Error, OSError, ReferenceError) as exc:
+            logger.debug("Tower registry cleanup error in __del__: %s", exc)
 
     def __enter__(self) -> UnifiedTowerRegistry:
         return self

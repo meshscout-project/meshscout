@@ -8,6 +8,7 @@ Zero runtime dependencies beyond pydantic>=2.0.0 and standard library.
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 import sqlite3
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
@@ -15,6 +16,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from meshscout.core.contracts import Coordinate, RegionalBounds
+
+logger = logging.getLogger(__name__)
 
 
 class TelemetryNode(BaseModel):
@@ -443,16 +446,16 @@ class UnifiedTelemetryCache:
         if self._conn is not None:
             try:
                 self._conn.close()
-            except Exception:
-                pass
+            except (sqlite3.Error, OSError) as exc:
+                logger.debug("Error closing telemetry cache SQLite connection: %s", exc)
             finally:
                 self._conn = None
 
     def __del__(self) -> None:
         try:
             self.close()
-        except Exception:
-            pass
+        except (sqlite3.Error, OSError, ReferenceError) as exc:
+            logger.debug("Telemetry cache cleanup error in __del__: %s", exc)
 
     def __enter__(self) -> UnifiedTelemetryCache:
         return self

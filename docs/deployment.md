@@ -161,3 +161,15 @@ curl -X POST http://localhost:8000/api/sites/status \
 
 Unauthenticated mutation requests receive HTTP 403 Forbidden.
 Public read requests and RF evaluations require no authentication token.
+
+---
+
+## 5. Tile Privacy and Workbench Boundaries
+
+Offline Vector Map is active by default in the web workbench.
+Switching to `tile.openstreetmap.org` requires explicit viewport-egress opt-in.
+
+The workbench uses five zero-build JS modules (`src/meshscout/web/static/modules/*.js`) and four FastAPI sub-routers (`sites_routes.py`, `rf_routes.py`, `telemetry_routes.py`, `packs_stage_routes.py`).
+It provides four modes (*Plan & Link*, *Optimize & Fabric*, *Live Mesh*, *Field Ops*).
+The *RF Profile* drawer stays closed by default and uses inline SVG icons (zero emojis).
+The `/api/optimize` and `/api/viewshed/composite` endpoints emit additive `stage_timing_ms` metadata.

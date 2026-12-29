@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import math
 from pathlib import Path
 import shutil
@@ -16,9 +17,11 @@ import sqlite3
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 from meshscout.adapters.regions import resolve_regional_bounds
-from meshscout.core.contracts import RegionalBounds, Result
+from meshscout.core.contracts import OfflineStageParams, RegionalBounds, Result
 from meshscout.core.registry import LivingMeshRegistry
 from meshscout.core.viewshed import get_required_hgt_tiles_for_bounds
+
+logger = logging.getLogger(__name__)
 
 # Minimal 1x1 transparent PNG payload used for synthetic tile caching
 SAMPLE_TILE_PNG = (
@@ -123,6 +126,266 @@ def estimate_offline_tile_count(
     }
 
 
+def _build_dry_run_result(
+    params: OfflineStageParams,
+    bounds: RegionalBounds,
+    estimates: Dict[str, Any],
+    required_hgt_tiles: List[str],
+) -> Dict[str, Any]:
+    """Build dry-run summary dictionary without touching the filesystem."""
+    output_path = Path(params.output_dir)
+    planned_files = [
+        str(output_path / "tiles" / f"{params.state_code.lower()}_offline.mbtiles"),
+        str(output_path / "data" / "mesh_state.db"),
+    ]
+    if params.include_dem:
+        planned_files.append(str(output_path / "dem"))
+    planned_files.append(str(output_path / "packs"))
+    return {
+        "state_code": params.state_code.upper(),
+        "dry_run": True,
+        "output_dir": str(output_path),
+        "buffer_km": params.buffer_km,
+        "min_zoom": params.min_zoom,
+        "max_zoom": params.max_zoom,
+        "include_dem": params.include_dem,
+        "bounds": bounds.model_dump(),
+        "estimates": estimates,
+        "total_tiles": estimates["total_tiles"],
+        "est_bytes": estimates["est_bytes"],
+        "by_zoom": estimates["by_zoom"],
+        "planned_files": planned_files,
+        "required_hgt_tiles": required_hgt_tiles,
+        "packs_staged": [],
+    }
+
+
+def _iter_zoom_tile_coords(
+    bounds: RegionalBounds,
+    zoom: int,
+) -> Tuple[int, int, int, int]:
+    """Return inclusive (x_start, x_end, y_start, y_end) slippy tile bounds for a zoom level."""
+    x_min, y_min = deg_to_tile(bounds.max_lat, bounds.min_lon, zoom)
+    x_max, y_max = deg_to_tile(bounds.min_lat, bounds.max_lon, zoom)
+    return min(x_min, x_max), max(x_min, x_max), min(y_min, y_max), max(y_min, y_max)
+
+
+def _populate_fetched_tiles(
+    conn: sqlite3.Connection,
+    bounds: RegionalBounds,
+    params: OfflineStageParams,
+) -> int:
+    """Fetch and write raster tiles using params.tile_fetcher."""
+    assert params.tile_fetcher is not None
+    tiles_written = 0
+    batch: List[Tuple[int, int, int, bytes]] = []
+    for z in range(params.min_zoom, params.max_zoom + 1):
+        x_start, x_end, y_start, y_end = _iter_zoom_tile_coords(bounds, z)
+        for x in range(x_start, x_end + 1):
+            for y in range(y_start, y_end + 1):
+                data = params.tile_fetcher(z, x, y)
+                if data is None:
+                    continue
+                batch.append((z, x, (1 << z) - 1 - y, data))
+                if len(batch) >= 500:
+                    conn.executemany("INSERT OR REPLACE INTO tiles VALUES (?, ?, ?, ?);", batch)
+                    tiles_written += len(batch)
+                    batch.clear()
+    if batch:
+        conn.executemany("INSERT OR REPLACE INTO tiles VALUES (?, ?, ?, ?);", batch)
+        tiles_written += len(batch)
+    return tiles_written
+
+
+def _populate_synthetic_tiles(
+    conn: sqlite3.Connection,
+    bounds: RegionalBounds,
+    estimates: Dict[str, Any],
+    params: OfflineStageParams,
+) -> int:
+    """Populate synthetic sample PNG tiles into MBTiles archive."""
+    batch: List[Tuple[int, int, int, bytes]] = []
+    if estimates["total_tiles"] <= 500:
+        for z in range(params.min_zoom, params.max_zoom + 1):
+            x_start, x_end, y_start, y_end = _iter_zoom_tile_coords(bounds, z)
+            for x in range(x_start, x_end + 1):
+                for y in range(y_start, y_end + 1):
+                    batch.append((z, x, (1 << z) - 1 - y, SAMPLE_TILE_PNG))
+    else:
+        c_lat = (bounds.min_lat + bounds.max_lat) / 2.0
+        c_lon = (bounds.min_lon + bounds.max_lon) / 2.0
+        for z in range(params.min_zoom, params.max_zoom + 1):
+            tx, ty = deg_to_tile(c_lat, c_lon, z)
+            batch.append((z, tx, (1 << z) - 1 - ty, SAMPLE_TILE_PNG))
+
+    if batch:
+        conn.executemany("INSERT OR REPLACE INTO tiles VALUES (?, ?, ?, ?);", batch)
+    return len(batch)
+
+
+def _write_mbtiles_archive(
+    mbtiles_path: Path,
+    bounds: RegionalBounds,
+    estimates: Dict[str, Any],
+    params: OfflineStageParams,
+) -> int:
+    """Create and populate the offline MBTiles SQLite archive."""
+    if mbtiles_path.exists():
+        mbtiles_path.unlink()
+
+    metadata_records = [
+        ("name", f"{params.state_code.upper()} Offline Field Kit"),
+        ("type", "baselayer"),
+        ("version", "1.0.0"),
+        ("description", f"Offline regional tiles for {params.state_code.upper()}"),
+        ("format", "png"),
+        ("bounds", f"{bounds.min_lon},{bounds.min_lat},{bounds.max_lon},{bounds.max_lat}"),
+        ("minzoom", str(params.min_zoom)),
+        ("maxzoom", str(params.max_zoom)),
+    ]
+    with contextlib.closing(sqlite3.connect(str(mbtiles_path))) as conn:
+        conn.execute("PRAGMA synchronous = OFF;")
+        conn.execute("CREATE TABLE metadata (name text, value text);")
+        conn.execute(
+            "CREATE TABLE tiles (zoom_level integer, tile_column integer, tile_row integer, tile_data blob);"
+        )
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS name ON metadata (name);")
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS tile_index ON tiles (zoom_level, tile_column, tile_row);"
+        )
+        conn.executemany("INSERT INTO metadata (name, value) VALUES (?, ?);", metadata_records)
+        conn.commit()
+        if params.tile_fetcher is not None:
+            tiles_written = _populate_fetched_tiles(conn, bounds, params)
+        else:
+            tiles_written = _populate_synthetic_tiles(conn, bounds, estimates, params)
+        conn.commit()
+    return tiles_written
+
+
+def _stage_dem_tiles(dem_dir: Path) -> List[str]:
+    """Copy local and fixture SRTM .hgt DEM tiles into dem_dir."""
+    copied_dem: List[str] = []
+    home_dem = Path.home() / ".meshscout" / "dem"
+    if home_dem.is_dir():
+        for f in home_dem.glob("*.hgt"):
+            shutil.copy2(f, dem_dir / f.name)
+            copied_dem.append(f.name)
+
+    fixtures_dir = Path(__file__).resolve().parent.parent.parent.parent / "fixtures"
+    if fixtures_dir.is_dir():
+        for f in fixtures_dir.glob("*.hgt"):
+            dest_file = dem_dir / f.name
+            if not dest_file.exists():
+                shutil.copy2(f, dest_file)
+                copied_dem.append(f.name)
+    return copied_dem
+
+
+def _copy_pack_if_needed(
+    src_file: Path,
+    dest_file: Path,
+    staged_set: set[str],
+    packs_staged: List[str],
+) -> None:
+    """Copy a regional pack file to dest_file if not already staged."""
+    if src_file.name in staged_set:
+        return
+    try:
+        if dest_file.resolve() != src_file.resolve():
+            shutil.copy2(src_file, dest_file)
+    except (OSError, shutil.Error) as exc:
+        logger.warning("Failed staging regional pack %s: %s", src_file.name, exc)
+    staged_set.add(src_file.name)
+    packs_staged.append(src_file.name)
+
+
+def _matches_pack_tokens(file_name: str, code_tokens: set[str]) -> bool:
+    """Return True if pack filename matches any normalized region code token."""
+    p_name = file_name.lower()
+    return any(
+        f"towers-{token}" in p_name
+        or f"-{token}-" in p_name
+        or f"_{token}_" in p_name
+        or p_name.startswith(f"{token}-")
+        or p_name.startswith(f"{token}_")
+        or p_name.startswith(f"towers_{token}")
+        or p_name == f"{token}.sqlite.gz"
+        for token in code_tokens
+    )
+
+
+def _stage_manifest_packs(
+    s_dir: Path,
+    packs_dest_dir: Path,
+    code_tokens: set[str],
+    staged_set: set[str],
+    packs_staged: List[str],
+) -> None:
+    """Stage packs referenced in s_dir/manifest.json matching code_tokens."""
+    manifest_file = s_dir / "manifest.json"
+    if not manifest_file.is_file():
+        return
+    try:
+        manifest_data = json.loads(manifest_file.read_text(encoding="utf-8"))
+        packs_dict = manifest_data.get("packs", {})
+        has_matching_pack = False
+        for pid, pinfo in packs_dict.items():
+            p_reg = str(pinfo.get("region_code", "")).lower()
+            if not (p_reg in code_tokens or any(t in pid.lower() for t in code_tokens)):
+                continue
+            has_matching_pack = True
+            p_ver = pinfo.get("pack_version", "1.0.0")
+            for cand_name in (
+                f"{pid}-{p_ver}.sqlite.gz",
+                f"{pid}.sqlite.gz",
+                f"towers-{p_reg}-{p_ver}.sqlite.gz",
+            ):
+                cand_path = s_dir / cand_name
+                if cand_path.is_file():
+                    _copy_pack_if_needed(cand_path, packs_dest_dir / cand_name, staged_set, packs_staged)
+        if has_matching_pack:
+            _copy_pack_if_needed(
+                manifest_file, packs_dest_dir / "manifest.json", staged_set, packs_staged
+            )
+    except (OSError, json.JSONDecodeError, TypeError, ValueError, KeyError) as exc:
+        logger.warning("Failed processing packs manifest in %s: %s", s_dir, exc)
+
+
+def _stage_regional_packs(
+    packs_dest_dir: Path,
+    params: OfflineStageParams,
+) -> List[str]:
+    """Discover and stage matching regional SQLite data packs and manifests."""
+    clean_code = params.state_code.strip().lower()
+    code_tokens = {clean_code, clean_code.replace("-", "_"), clean_code.replace("_", "-")}
+    if "-" in clean_code:
+        code_tokens.add(clean_code.split("-")[-1])
+    if "_" in clean_code:
+        code_tokens.add(clean_code.split("_")[-1])
+
+    search_dirs: List[Path] = [Path(params.packs_dir)] if params.packs_dir is not None else []
+    search_dirs.extend([
+        Path.home() / ".meshscout" / "packs",
+        Path.home() / ".meshscout" / "packs_cache",
+        Path("dist/packs"),
+        Path.cwd() / "dist" / "packs",
+        packs_dest_dir,
+    ])
+
+    staged_set: set[str] = set()
+    packs_staged: List[str] = []
+    for s_dir in search_dirs:
+        if not s_dir.is_dir():
+            continue
+        candidate_files = sorted(list(s_dir.glob("*.sqlite.gz")) + list(s_dir.glob("*.sqlite")))
+        for p_file in candidate_files:
+            if _matches_pack_tokens(p_file.name, code_tokens):
+                _copy_pack_if_needed(p_file, packs_dest_dir / p_file.name, staged_set, packs_staged)
+        _stage_manifest_packs(s_dir, packs_dest_dir, code_tokens, staged_set, packs_staged)
+    return packs_staged
+
+
 def stage_offline_region(
     state_code: str,
     output_dir: Union[str, Path],
@@ -134,37 +397,19 @@ def stage_offline_region(
     tile_fetcher: Optional[Callable[[int, int, int], Optional[bytes]]] = None,
     packs_dir: Optional[Union[str, Path]] = None,
 ) -> Result[Dict[str, Any]]:
-    """Stage a self-contained offline field kit directory for a given regional state or province.
-
-    Args:
-        state_code: Target state or provincial identifier (e.g. 'VT', 'CA_QC', 'NH').
-        output_dir: Target destination path for the field kit.
-        buffer_km: Buffer boundary expansion distance in km.
-        min_zoom: Minimum tile zoom level (default: 7).
-        max_zoom: Maximum tile zoom level (default: 12).
-        include_dem: If True, check and synchronize local DEM raster tiles.
-        dry_run: If True, calculate bounds and estimates without modifying filesystem.
-        tile_fetcher: Optional callable `(z, x, y) -> Optional[bytes]` to pull raster tiles.
-                      If None, synthetic raster tiles are generated.
-        packs_dir: Optional custom path to search for regional data pack archives.
-
-    Returns:
-        Result containing staging summary metrics or MeshScoutError.
-    """
+    """Stage a self-contained offline field kit directory for a given regional state or province."""
     if buffer_km < 0.0:
         return Result.fail(
             code="INVALID_BUFFER",
             message=f"buffer_km must be non-negative, got {buffer_km}",
             details={"buffer_km": buffer_km},
         )
-
     if min_zoom < 0 or max_zoom < min_zoom or max_zoom > 22:
         return Result.fail(
             code="INVALID_ZOOM_RANGE",
             message=f"Invalid zoom range: min_zoom={min_zoom}, max_zoom={max_zoom}",
             details={"min_zoom": min_zoom, "max_zoom": max_zoom},
         )
-
     try:
         bounds = calculate_buffered_region_bounds(state_code=state_code, buffer_km=buffer_km)
     except ValueError as exc:
@@ -174,244 +419,41 @@ def stage_offline_region(
             details={"state_code": state_code},
         )
 
-    estimates = estimate_offline_tile_count(
-        bounds=bounds,
+    params = OfflineStageParams(
+        state_code=state_code,
+        output_dir=output_dir,
+        buffer_km=buffer_km,
         min_zoom=min_zoom,
         max_zoom=max_zoom,
+        include_dem=include_dem,
+        dry_run=dry_run,
+        tile_fetcher=tile_fetcher,
+        packs_dir=packs_dir,
     )
-
+    estimates = estimate_offline_tile_count(bounds=bounds, min_zoom=min_zoom, max_zoom=max_zoom)
     required_hgt_tiles = get_required_hgt_tiles_for_bounds(bounds)
+    if dry_run:
+        return Result.success(_build_dry_run_result(params, bounds, estimates, required_hgt_tiles))
 
     output_path = Path(output_dir)
-
-    if dry_run:
-        planned_files = [
-            str(output_path / "tiles" / f"{state_code.lower()}_offline.mbtiles"),
-            str(output_path / "data" / "mesh_state.db"),
-        ]
-        if include_dem:
-            planned_files.append(str(output_path / "dem"))
-        planned_files.append(str(output_path / "packs"))
-
-        return Result.success(
-            {
-                "state_code": state_code.upper(),
-                "dry_run": True,
-                "output_dir": str(output_path),
-                "buffer_km": buffer_km,
-                "min_zoom": min_zoom,
-                "max_zoom": max_zoom,
-                "include_dem": include_dem,
-                "bounds": bounds.model_dump(),
-                "estimates": estimates,
-                "total_tiles": estimates["total_tiles"],
-                "est_bytes": estimates["est_bytes"],
-                "by_zoom": estimates["by_zoom"],
-                "planned_files": planned_files,
-                "required_hgt_tiles": required_hgt_tiles,
-                "packs_staged": [],
-            }
-        )
-
-    # 1. Create directory structure
-    tiles_dir = output_path / "tiles"
-    dem_dir = output_path / "dem"
-    data_dir = output_path / "data"
-    packs_dest_dir = output_path / "packs"
-
+    tiles_dir, dem_dir, data_dir, packs_dest_dir = (
+        output_path / "tiles",
+        output_path / "dem",
+        output_path / "data",
+        output_path / "packs",
+    )
     tiles_dir.mkdir(parents=True, exist_ok=True)
     data_dir.mkdir(parents=True, exist_ok=True)
     packs_dest_dir.mkdir(parents=True, exist_ok=True)
     if include_dem:
         dem_dir.mkdir(parents=True, exist_ok=True)
 
-    # 2. Write MBTiles SQLite archive
     mbtiles_path = tiles_dir / f"{state_code.lower()}_offline.mbtiles"
-    if mbtiles_path.exists():
-        mbtiles_path.unlink()
-
-    tiles_written = 0
-    with contextlib.closing(sqlite3.connect(str(mbtiles_path))) as conn:
-        conn.execute("PRAGMA synchronous = OFF;")
-        conn.execute("CREATE TABLE metadata (name text, value text);")
-        conn.execute(
-            "CREATE TABLE tiles (zoom_level integer, tile_column integer, tile_row integer, tile_data blob);"
-        )
-        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS name ON metadata (name);")
-        conn.execute(
-            "CREATE UNIQUE INDEX IF NOT EXISTS tile_index ON tiles (zoom_level, tile_column, tile_row);"
-        )
-
-        metadata_records = [
-            ("name", f"{state_code.upper()} Offline Field Kit"),
-            ("type", "baselayer"),
-            ("version", "1.0.0"),
-            ("description", f"Offline regional tiles for {state_code.upper()}"),
-            ("format", "png"),
-            ("bounds", f"{bounds.min_lon},{bounds.min_lat},{bounds.max_lon},{bounds.max_lat}"),
-            ("minzoom", str(min_zoom)),
-            ("maxzoom", str(max_zoom)),
-        ]
-        conn.executemany("INSERT INTO metadata (name, value) VALUES (?, ?);", metadata_records)
-        conn.commit()
-
-        # 3. Populate tiles (using TMS tile_row coordinate transformation)
-        batch: List[Tuple[int, int, int, bytes]] = []
-
-        if tile_fetcher is not None:
-            for z in range(min_zoom, max_zoom + 1):
-                x_min, y_min = deg_to_tile(bounds.max_lat, bounds.min_lon, z)
-                x_max, y_max = deg_to_tile(bounds.min_lat, bounds.max_lon, z)
-                x_start, x_end = min(x_min, x_max), max(x_min, x_max)
-                y_start, y_end = min(y_min, y_max), max(y_min, y_max)
-                for x in range(x_start, x_end + 1):
-                    for y in range(y_start, y_end + 1):
-                        data = tile_fetcher(z, x, y)
-                        if data is not None:
-                            tms_y = (1 << z) - 1 - y
-                            batch.append((z, x, tms_y, data))
-                            if len(batch) >= 500:
-                                conn.executemany(
-                                    "INSERT OR REPLACE INTO tiles VALUES (?, ?, ?, ?);",
-                                    batch,
-                                )
-                                tiles_written += len(batch)
-                                batch.clear()
-            if batch:
-                conn.executemany("INSERT OR REPLACE INTO tiles VALUES (?, ?, ?, ?);", batch)
-                tiles_written += len(batch)
-                batch.clear()
-        else:
-            # Synthetic / sample tiles
-            if estimates["total_tiles"] <= 500:
-                for z in range(min_zoom, max_zoom + 1):
-                    x_min, y_min = deg_to_tile(bounds.max_lat, bounds.min_lon, z)
-                    x_max, y_max = deg_to_tile(bounds.min_lat, bounds.max_lon, z)
-                    x_start, x_end = min(x_min, x_max), max(x_min, x_max)
-                    y_start, y_end = min(y_min, y_max), max(y_min, y_max)
-                    for x in range(x_start, x_end + 1):
-                        for y in range(y_start, y_end + 1):
-                            tms_y = (1 << z) - 1 - y
-                            batch.append((z, x, tms_y, SAMPLE_TILE_PNG))
-            else:
-                c_lat = (bounds.min_lat + bounds.max_lat) / 2.0
-                c_lon = (bounds.min_lon + bounds.max_lon) / 2.0
-                for z in range(min_zoom, max_zoom + 1):
-                    tx, ty = deg_to_tile(c_lat, c_lon, z)
-                    tms_y = (1 << z) - 1 - ty
-                    batch.append((z, tx, tms_y, SAMPLE_TILE_PNG))
-
-            if batch:
-                conn.executemany("INSERT OR REPLACE INTO tiles VALUES (?, ?, ?, ?);", batch)
-                tiles_written += len(batch)
-                batch.clear()
-
-        conn.commit()
-
-    # 4. Seed Living Mesh DB
+    tiles_written = _write_mbtiles_archive(mbtiles_path, bounds, estimates, params)
     mesh_db_path = data_dir / "mesh_state.db"
     LivingMeshRegistry(db_path=mesh_db_path)
-
-    # 5. DEM Tiles handling
-    copied_dem: List[str] = []
-    if include_dem:
-        home_dem = Path.home() / ".meshscout" / "dem"
-        if home_dem.is_dir():
-            for f in home_dem.glob("*.hgt"):
-                shutil.copy2(f, dem_dir / f.name)
-                copied_dem.append(f.name)
-
-        fixtures_dir = Path(__file__).resolve().parent.parent.parent.parent / "fixtures"
-        if fixtures_dir.is_dir():
-            for f in fixtures_dir.glob("*.hgt"):
-                dest_file = dem_dir / f.name
-                if not dest_file.exists():
-                    shutil.copy2(f, dest_file)
-                    copied_dem.append(f.name)
-
-    # 6. Regional Data Packs staging
-    packs_staged: List[str] = []
-    clean_code = state_code.strip().lower()
-    code_tokens = {clean_code, clean_code.replace("-", "_"), clean_code.replace("_", "-")}
-    if "-" in clean_code:
-        code_tokens.add(clean_code.split("-")[-1])
-    if "_" in clean_code:
-        code_tokens.add(clean_code.split("_")[-1])
-
-    search_dirs: List[Path] = []
-    if packs_dir is not None:
-        search_dirs.append(Path(packs_dir))
-    search_dirs.extend([
-        Path.home() / ".meshscout" / "packs",
-        Path.home() / ".meshscout" / "packs_cache",
-        Path("dist/packs"),
-        Path.cwd() / "dist" / "packs",
-        packs_dest_dir,
-    ])
-
-    staged_set: set[str] = set()
-
-    for s_dir in search_dirs:
-        if not s_dir.is_dir():
-            continue
-        # Direct glob matching for .sqlite.gz and .sqlite
-        candidate_files = sorted(list(s_dir.glob("*.sqlite.gz")) + list(s_dir.glob("*.sqlite")))
-        for p_file in candidate_files:
-            p_name = p_file.name.lower()
-            matches = any(
-                f"towers-{token}" in p_name
-                or f"-{token}-" in p_name
-                or f"_{token}_" in p_name
-                or p_name.startswith(f"{token}-")
-                or p_name.startswith(f"{token}_")
-                or p_name.startswith(f"towers_{token}")
-                or p_name == f"{token}.sqlite.gz"
-                for token in code_tokens
-            )
-            if matches and p_file.name not in staged_set:
-                dest_file = packs_dest_dir / p_file.name
-                try:
-                    if dest_file.resolve() != p_file.resolve():
-                        shutil.copy2(p_file, dest_file)
-                except Exception:
-                    pass
-                staged_set.add(p_file.name)
-                packs_staged.append(p_file.name)
-
-        # Manifest check if present in s_dir
-        manifest_file = s_dir / "manifest.json"
-        if manifest_file.is_file():
-            try:
-                manifest_data = json.loads(manifest_file.read_text(encoding="utf-8"))
-                packs_dict = manifest_data.get("packs", {})
-                has_matching_pack = False
-                for pid, pinfo in packs_dict.items():
-                    p_reg = str(pinfo.get("region_code", "")).lower()
-                    if p_reg in code_tokens or any(t in pid.lower() for t in code_tokens):
-                        has_matching_pack = True
-                        p_ver = pinfo.get("pack_version", "1.0.0")
-                        for cand_name in [f"{pid}-{p_ver}.sqlite.gz", f"{pid}.sqlite.gz", f"towers-{p_reg}-{p_ver}.sqlite.gz"]:
-                            cand_path = s_dir / cand_name
-                            if cand_path.is_file() and cand_name not in staged_set:
-                                dest_f = packs_dest_dir / cand_name
-                                try:
-                                    if dest_f.resolve() != cand_path.resolve():
-                                        shutil.copy2(cand_path, dest_f)
-                                except Exception:
-                                    pass
-                                staged_set.add(cand_name)
-                                packs_staged.append(cand_name)
-                if has_matching_pack and "manifest.json" not in staged_set:
-                    dest_manifest = packs_dest_dir / "manifest.json"
-                    try:
-                        if dest_manifest.resolve() != manifest_file.resolve():
-                            shutil.copy2(manifest_file, dest_manifest)
-                    except Exception:
-                        pass
-                    staged_set.add("manifest.json")
-                    packs_staged.append("manifest.json")
-            except Exception:
-                pass
+    copied_dem = _stage_dem_tiles(dem_dir) if include_dem else []
+    packs_staged = _stage_regional_packs(packs_dest_dir, params)
 
     return Result.success(
         {

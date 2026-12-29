@@ -1523,7 +1523,7 @@ def test_workbench_ui_tactical_pin_and_whatif_controls(client: TestClient) -> No
 
     # 1. Drop Pin button
     assert 'id="drop-pin-btn"' in html
-    assert "📍 Drop Pin" in html
+    assert "Drop Pin" in html
 
     # 2. Topographic coverage toggles
     assert 'id="layer-active-coverage"' in html
@@ -1797,15 +1797,15 @@ def test_workbench_ui_layer_groups_and_collapsible_drawer(client: TestClient) ->
     # 2. Group Headers and Count Badges
     assert 'id="layer-group-rf"' in html
     assert 'id="rf-group-count"' in html
-    assert "📡 RF &amp; TOPOLOGY" in html
+    assert "RF &amp; TOPOLOGY" in html
 
     assert 'id="layer-group-tactical"' in html
     assert 'id="tactical-group-count"' in html
-    assert "🎯 TACTICAL OVERLAYS" in html
+    assert "TACTICAL OVERLAYS" in html
 
     assert 'id="layer-group-vector"' in html
     assert 'id="vector-group-count"' in html
-    assert "🗺️ VECTOR BASEMAP" in html
+    assert "VECTOR BASEMAP" in html
     assert "vector-only-pill" in html
 
     # 3. All 18 layer checkboxes verified
@@ -1958,14 +1958,14 @@ def test_workbench_ui_landowner_and_solar_autonomy_modals(client: TestClient) ->
     html_text = html_resp.text
 
     assert 'id="landowner-dossier-modal"' in html_text
-    assert "[📄 LANDOWNER HOST BRIEF & EQUIPMENT MOU]" in html_text
+    assert "[LANDOWNER HOST BRIEF &amp; EQUIPMENT MOU]" in html_text
     assert 'id="landowner-dossier-body"' in html_text
     assert 'id="print-landowner-brief-btn"' in html_text
-    assert "[🖨️ Print / Save PDF]" in html_text
+    assert "[Print / Save PDF]" in html_text
     assert 'id="close-landowner-modal-btn"' in html_text
 
     assert 'id="solar-autonomy-modal"' in html_text
-    assert "[☀️ WINTER SOLAR & BATTERY AUTONOMY CALCULATOR]" in html_text
+    assert "[WINTER SOLAR &amp; BATTERY AUTONOMY CALCULATOR]" in html_text
     assert 'id="solar-autonomy-body"' in html_text
     assert 'id="close-solar-modal-btn"' in html_text
 

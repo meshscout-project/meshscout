@@ -30,8 +30,8 @@ def get_catalog_path() -> Path:
         resolved = Path(str(data_path))
         if resolved.exists():
             return resolved
-    except Exception:
-        pass
+    except (ImportError, FileNotFoundError, OSError, TypeError, ValueError) as exc:
+        logger.debug("Bundled sources.json lookup skipped: %s", exc)
     return _DEFAULT_SOURCES_JSON
 
 
@@ -81,6 +81,49 @@ def get_source_metadata(
     return catalog[clean_id]
 
 
+def _resolve_fetch_target(
+    url: str,
+    dest_path: Optional[Union[str, Path]],
+    cache_dir: Optional[Union[str, Path]],
+) -> Path:
+    """Validate URL scheme and resolve the local destination file path."""
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme not in ("http", "https"):
+        raise ValueError(f"Unsupported URL scheme '{parsed.scheme}'. Only HTTP and HTTPS are supported.")
+
+    if dest_path is not None:
+        return Path(dest_path)
+    cdir = Path(cache_dir) if cache_dir is not None else DEFAULT_CACHE_DIR
+    raw_name = Path(parsed.path).name
+    filename = raw_name if raw_name else "download.dat"
+    return cdir / filename
+
+
+def _download_once(url: str, tmp_path: Path, target_path: Path, timeout: float) -> None:
+    """Execute one HTTP(S) download into `tmp_path` and atomically rename to `target_path`."""
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": "MeshScout/0.13.0 (+https://github.com/meshscout)",
+            "Accept": "*/*",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with open(tmp_path, "wb") as f_out:
+            while chunk := resp.read(65536):
+                f_out.write(chunk)
+    tmp_path.replace(target_path)
+
+
+def _cleanup_temp_file(tmp_path: Path) -> None:
+    """Remove a temporary download file if present, ignoring OS cleanup errors."""
+    if tmp_path.exists():
+        try:
+            tmp_path.unlink()
+        except OSError:
+            pass
+
+
 def fetch_source_file(
     url: str,
     dest_path: Optional[Union[str, Path]] = None,
@@ -91,91 +134,33 @@ def fetch_source_file(
     timeout: float = 30.0,
     rate_limit_delay: float = 0.0,
 ) -> Path:
-    """Download an external data source file over HTTPS with caching, rate limiting, and backoff.
-
-    Args:
-        url: Direct download URL (must use HTTPS or HTTP).
-        dest_path: Optional explicit destination file path.
-        cache_dir: Optional cache directory to store file if dest_path is omitted.
-        force: If True, bypass cache and re-download.
-        max_retries: Maximum number of retry attempts upon transient network failures.
-        backoff_factor: Base multiplier for exponential backoff (sleep = factor * 2^attempt).
-        timeout: Socket timeout in seconds.
-        rate_limit_delay: Minimum delay in seconds before issuing request.
-
-    Returns:
-        Path to the cached or downloaded file.
-
-    Raises:
-        ValueError: If URL schema is unsupported.
-        RuntimeError: If download fails after exceeding max_retries.
-    """
-    parsed = urllib.parse.urlparse(url)
-    if parsed.scheme not in ("http", "https"):
-        raise ValueError(f"Unsupported URL scheme '{parsed.scheme}'. Only HTTP and HTTPS are supported.")
-
-    if dest_path is not None:
-        target_path = Path(dest_path)
-    else:
-        cdir = Path(cache_dir) if cache_dir is not None else DEFAULT_CACHE_DIR
-        raw_name = Path(parsed.path).name
-        filename = raw_name if raw_name else "download.dat"
-        target_path = cdir / filename
-
-    # Cache hit check
+    """Download an external data source file over HTTPS with caching, rate limiting, and backoff."""
+    target_path = _resolve_fetch_target(url, dest_path, cache_dir)
     if not force and target_path.exists() and target_path.stat().st_size > 0:
         logger.debug("Source file cache hit: %s", target_path)
         return target_path
 
     target_path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = target_path.with_name(f"{target_path.name}.tmp.{time.time_ns()}")
-
     last_error: Optional[Exception] = None
 
     for attempt in range(max_retries + 1):
         if rate_limit_delay > 0:
             time.sleep(rate_limit_delay)
-
         try:
-            req = urllib.request.Request(
-                url,
-                headers={
-                    "User-Agent": "MeshScout/0.13.0 (+https://github.com/meshscout)",
-                    "Accept": "*/*",
-                },
-            )
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                with open(tmp_path, "wb") as f_out:
-                    while chunk := resp.read(65536):
-                        f_out.write(chunk)
-
-            tmp_path.replace(target_path)
+            _download_once(url, tmp_path, target_path, timeout)
             logger.info("Successfully fetched %s -> %s", url, target_path)
             return target_path
         except (urllib.error.URLError, TimeoutError, OSError) as err:
             last_error = err
-            if tmp_path.exists():
-                try:
-                    tmp_path.unlink()
-                except OSError:
-                    pass
-
-            if attempt < max_retries:
-                sleep_secs = backoff_factor * (2 ** attempt)
-                logger.warning(
-                    "Fetch attempt %d failed for %s (%s). Retrying in %.2fs...",
-                    attempt + 1,
-                    url,
-                    err,
-                    sleep_secs,
-                )
-                time.sleep(sleep_secs)
-            else:
+            _cleanup_temp_file(tmp_path)
+            if attempt >= max_retries:
                 break
+            sleep_secs = backoff_factor * (2 ** attempt)
+            logger.warning("Fetch attempt %d failed for %s (%s). Retrying in %.2fs...", attempt + 1, url, err, sleep_secs)
+            time.sleep(sleep_secs)
 
-    raise RuntimeError(
-        f"Failed to fetch {url} after {max_retries + 1} attempts: {last_error}"
-    ) from last_error
+    raise RuntimeError(f"Failed to fetch {url} after {max_retries + 1} attempts: {last_error}") from last_error
 
 
 def fetch_source(

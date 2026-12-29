@@ -40,6 +40,9 @@ dev = [
     "pytest-timeout>=2.3.0",
     "httpx>=0.24.0",
     "segno>=1.6.0",
+    "hypothesis>=6.100.0",
+    "ruff>=0.6",
+    "mypy>=1.11",
 ]
 
 [project.scripts]
@@ -50,8 +53,22 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "meshscout" = ["data/*.json", "data/packs/*"]
-"meshscout.web" = ["static/*", "static/vendor/leaflet/*", "static/vendor/leaflet/images/*"]
+"meshscout.web" = ["static/*", "static/modules/*", "static/vendor/leaflet/*", "static/vendor/leaflet/images/*"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 120
+src = ["src", "tests", "scripts"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B"]
+
+[tool.mypy]
+python_version = "3.10"
+check_untyped_defs = true
+no_implicit_optional = true
+ignore_missing_imports = true

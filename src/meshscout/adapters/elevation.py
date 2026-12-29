@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import logging
 import math
 import mmap
 import os
@@ -36,6 +37,8 @@ from meshscout.core.viewshed import (
     format_hgt_tile_filename as format_hgt_tile_filename,
     get_required_hgt_tiles_for_bounds as get_required_hgt_tiles_for_bounds,
 )
+
+logger = logging.getLogger(__name__)
 
 EARTH_RADIUS_KM = 6371.0088
 
@@ -189,12 +192,12 @@ class HGTElevationTileReader:
             _, (old_f, old_mm, _) = self._cache.popitem(last=False)
             try:
                 old_mm.close()
-            except Exception:
-                pass
+            except (OSError, ValueError, BufferError) as exc:
+                logger.debug("Error closing evicted HGT mmap %s: %s", filename, exc)
             try:
                 old_f.close()
-            except Exception:
-                pass
+            except (OSError, ValueError) as exc:
+                logger.debug("Error closing evicted HGT handle %s: %s", filename, exc)
 
         size = tile_path.stat().st_size
         if size == HGT_1ARCSEC_SIZE:
@@ -294,12 +297,12 @@ class HGTElevationTileReader:
         for f, mm, _ in self._cache.values():
             try:
                 mm.close()
-            except Exception:
-                pass
+            except (OSError, ValueError, BufferError) as exc:
+                logger.debug("Error closing cached HGT mmap: %s", exc)
             try:
                 f.close()
-            except Exception:
-                pass
+            except (OSError, ValueError) as exc:
+                logger.debug("Error closing cached HGT file handle: %s", exc)
         self._cache.clear()
         self._resolved_paths.clear()
 

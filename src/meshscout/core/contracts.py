@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from enum import Enum
-from typing import Any, Dict, Generic, List, Optional, TypeVar
-from pydantic import BaseModel, Field, field_validator, model_validator
+from typing import Any, Callable, Dict, Generic, List, Optional, TypeVar
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class SiteType(str, Enum):
@@ -209,3 +209,163 @@ class Result(BaseModel, Generic[T]):
     def fail(cls, code: str, message: str, details: Optional[Dict[str, Any]] = None) -> Result[T]:
         err = MeshScoutError(code=code, message=message, details=details)
         return cls(ok=False, value=None, error=err)
+
+
+class ViewshedEvalParams(BaseModel):
+    """Immutable parameter bundle for point-to-multipoint and radial viewshed evaluation."""
+
+    model_config = ConfigDict(frozen=True)
+
+    radio: RadioConfig = Field(default_factory=RadioConfig)
+    elevation_fn: Optional[Callable[[float, float], float]] = None
+    num_samples: int = 25
+    min_margin_db: float = 6.0
+    require_los: bool = False
+    client_radio: Optional[RadioConfig] = None
+    client_rx_height_m: Optional[float] = None
+    client_env_loss_db: float = 0.0
+    site_noise_penalty_db: float = 0.0
+    direction: str = "downlink"
+    num_radials: int = 72
+    max_range_km: float = 60.0
+    distance_steps: int = 30
+
+
+class CompositeViewshedParams(BaseModel):
+    """Immutable parameter bundle for multi-origin composite viewshed evaluation."""
+
+    model_config = ConfigDict(frozen=True)
+
+    max_range_km: float = 60.0
+    num_radials: int = 72
+    elevation_fn: Optional[Callable[[float, float], float]] = None
+    reference_towns: Optional[Dict[str, Dict[str, Any]]] = None
+    radio_config: Optional[RadioConfig] = None
+    client_radio: Optional[RadioConfig] = None
+    client_rx_height_m: Optional[float] = None
+    client_env_loss_db: float = 0.0
+    direction: str = "downlink"
+    site_profiles: Optional[Dict[str, SiteRadioProfile]] = None
+
+
+class FabricSolveParams(BaseModel):
+    """Immutable parameter bundle for two-tier fabric solving and multi-interface routing."""
+
+    model_config = ConfigDict(frozen=True)
+
+    target_coverage_fraction: float = 0.90
+    target_weights: Optional[Dict[str, float]] = None
+    trunk_radio: Optional[RadioConfig] = None
+    infill_uplink_radio: Optional[RadioConfig] = None
+    client_radio: Optional[RadioConfig] = None
+    client_env_loss_db: float = 0.0
+    elevation_fn: Optional[Callable[[float, float], float]] = None
+    min_backhaul_margin_db: float = 6.0
+    directional_trunk_gain_dbi: float = 9.0
+    trunk_h_beamwidth_deg: float = 65.0
+    site_profiles: Optional[Dict[str, MultiInterfaceSiteProfile]] = None
+    max_rf_hops: int = 5
+    min_margin_db: float = 3.0
+
+
+class OfflineStageParams(BaseModel):
+    """Immutable parameter bundle for offline regional field kit staging."""
+
+    model_config = ConfigDict(frozen=True)
+
+    state_code: str
+    output_dir: Any
+    buffer_km: float = 20.0
+    min_zoom: int = 7
+    max_zoom: int = 12
+    include_dem: bool = True
+    dry_run: bool = False
+    tile_fetcher: Optional[Callable[[int, int, int], Optional[bytes]]] = None
+    packs_dir: Optional[Any] = None
+
+
+class FresnelAnalysisSummary(BaseModel):
+    """Immutable Fresnel clearance summary emitted by link evaluation commands."""
+
+    model_config = ConfigDict(frozen=True)
+
+    total_distance_m: float
+    frequency_mhz: float
+    has_line_of_sight: bool
+    fresnel_60pct_clear: bool
+    min_clearance_m: float
+    min_clearance_ratio: float
+    max_knife_edge_nu: float
+
+
+class LinkEvaluationEnvelope(BaseModel):
+    """Frozen command payload envelope for `evaluate_link_budget`."""
+
+    model_config = ConfigDict(frozen=True)
+
+    ok: bool
+    evaluation_mode: Optional[str] = None
+    source_preset: Optional[str] = None
+    target_preset: Optional[str] = None
+    client_env: Optional[str] = None
+    client_env_loss_db: Optional[float] = None
+    protocol_profile: Optional[str] = None
+    season_profile: Optional[str] = None
+    link_budget: Optional[LinkBudgetResult] = None
+    fresnel_analysis: Optional[FresnelAnalysisSummary] = None
+    error: Optional[MeshScoutError] = None
+
+
+class RepeaterSelectionSummary(BaseModel):
+    """Immutable summary of a selected repeater step in `scout_repeater_sites`."""
+
+    model_config = ConfigDict(frozen=True)
+
+    step: int
+    site_id: str
+    name: str
+    site_type: str
+    elevation_m: float
+    mast_height_m: float
+    deployment_cost: float
+    newly_covered_targets: int
+    cumulative_coverage_fraction: float
+    viability_score: Optional[float] = None
+    desense_risk: Optional[str] = None
+    requires_cavity_filter: Optional[bool] = None
+
+
+class RankedSiteSummary(BaseModel):
+    """Immutable top-ranked candidate summary in `scout_repeater_sites`."""
+
+    model_config = ConfigDict(frozen=True)
+
+    site_id: str
+    name: str
+    site_type: str
+    composite_score: float
+    access_and_ownership_score: float
+    rf_cleanliness_score: float
+    desense_risk: str
+    requires_cavity_filter: bool
+    coverage_fraction: float
+
+
+class RepeaterScoutEnvelope(BaseModel):
+    """Frozen command payload envelope for `scout_repeater_sites`."""
+
+    model_config = ConfigDict(frozen=True)
+
+    ok: bool
+    region: Optional[str] = None
+    no_delay: Optional[bool] = None
+    total_candidates_evaluated: Optional[int] = None
+    total_target_points: Optional[int] = None
+    target_coverage_threshold: Optional[float] = None
+    achieved_coverage_fraction: Optional[float] = None
+    achieved_weighted_coverage_fraction: Optional[float] = None
+    threshold_met: Optional[bool] = None
+    total_deployment_cost: Optional[float] = None
+    selected_repeaters: Optional[List[RepeaterSelectionSummary]] = None
+    top_ranked_sites: Optional[List[RankedSiteSummary]] = None
+    error: Optional[MeshScoutError] = None

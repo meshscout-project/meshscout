@@ -167,7 +167,9 @@
         </label>
       </form>
 
-      <div class="presets-cluster header-controls" role="group" aria-label="Radio, Protocol, and Seasonal Profiles">
+      <details id="rf-profile-drawer" class="rf-profile-drawer">
+        <summary class="rf-profile-summary">RF Profile</summary>
+        <div class="presets-cluster header-controls" role="group" aria-label="Radio, Protocol, and Seasonal Profiles">
         <div class="preset-field">
           <label for="state-select">STATE</label>
           <select id="state-select" class="brutal-select">
@@ -237,7 +239,8 @@
             <option value="SUMMER_LEAF_ON">Summer Leaf-On (+8.5dB Canopy)</option>
           </select>
         </div>
-      </div>
+        </div>
+      </details>
 
       <div class="actions-cluster header-actions">
         <!-- Miles vs KM Distance Unit Switcher (Default: Miles in US) -->
@@ -246,7 +249,7 @@
           <button id="unit-km-btn" type="button" class="unit-btn" title="Display distances in Metric Kilometers (km)">KM</button>
         </div>
 
-        <button id="fieldkit-open-btn" type="button" class="brutal-btn" title="Stage Offline Field Kit to USB / Local Folder">📦 Field Kit</button>
+        <button id="fieldkit-open-btn" type="button" class="brutal-btn" title="Stage Offline Field Kit to USB / Local Folder"><svg class="ms-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8l-9-5-9 5v8l9 5 9-5V8z"/><polyline points="3.3 8 12 13 20.7 8"/><line x1="12" y1="13" x2="12" y2="21"/></svg> Field Kit</button>
         <button id="tutorial-open-btn" type="button" class="brutal-btn" title="Open Interactive Tutorial &amp; UI Guide" aria-label="? Help / Tutorial — Guide">
           ? Guide<span class="sr-only"> / Help / Tutorial</span>
         </button>
@@ -269,6 +272,12 @@
         </button>
       </div>
     </header>
+
+    <!-- OCCUPIED-TIME PROGRESS TICKER BANNER -->
+    <div id="stage-progress-banner" class="stage-progress-banner hidden" role="status" aria-live="polite">
+      <span class="stage-progress-dot" aria-hidden="true"></span>
+      <span id="stage-progress-text" class="stage-progress-text">Evaluating RF topology...</span>
+    </div>
 
     <!-- MAIN SPLIT-PANE WORKSPACE -->
     <main class="workspace-grid">
@@ -299,16 +308,27 @@
                   Center Home
                 </button>
                 <button id="drop-pin-btn" type="button" class="brutal-btn btn-xs" title="Drop Temporary Tactical Pin on Map (Barn, House on Hill, Church Steeple)">
-                  📍 Drop Pin
+                  <svg class="ms-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg> Drop Pin
                 </button>
                 <button id="clear-selection-btn" type="button" class="brutal-btn btn-xs btn-clear-selection" title="Clear Active Tower/Site Selection, What-If Planning &amp; Overlays (Esc)">
-                  ✖ Clear Selection
+                  <svg class="ms-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg> Clear Selection
                 </button>
                 <button id="map-expand-sidebar-btn" type="button" class="brutal-btn btn-xs btn-primary" style="display:none;" title="Expand Workbench Sidebar Panel">
                   ◀ Workbench
                 </button>
               </div>
               <span id="map-cursor-pill" class="telemetry-badge" title="Live Cursor Coordinates &amp; Maidenhead Grid">CURSOR: --</span>
+            </div>
+
+            <!-- Viewport-Egress Tile Privacy Notice (Hidden by default; Offline Vector Map remains default) -->
+            <div id="tile-privacy-notice" class="tile-privacy-notice hidden" role="alertdialog" aria-label="Street Map Tile Egress Notice">
+              <span class="tile-privacy-text">
+                Enabling Street Map requests map tiles from <code>tile.openstreetmap.org</code> (external network egress).
+              </span>
+              <div class="tile-privacy-actions">
+                <button id="tile-privacy-confirm-btn" type="button" class="brutal-btn btn-xs btn-accent">Enable Street Tiles</button>
+                <button id="tile-privacy-cancel-btn" type="button" class="brutal-btn btn-xs">Stay Offline</button>
+              </div>
             </div>
 
             <div class="map-layer-bar" id="map-layer-bar">
@@ -331,7 +351,7 @@
                 <!-- GROUP 1: RF & TOPOLOGY -->
                 <div class="layer-group" id="layer-group-rf">
                   <div class="layer-group-header" data-group="rf">
-                    <span class="group-title">📡 RF &amp; TOPOLOGY</span>
+                    <span class="group-title"><svg class="ms-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20v-9M9 20h6M12 11l-3-4h6l-3 4z"/><path d="M7.5 4.5a6.5 6.5 0 0 0 0 9M16.5 4.5a6.5 6.5 0 0 1 0 9"/></svg> RF &amp; TOPOLOGY</span>
                     <span class="group-count-badge" id="rf-group-count"></span>
                     <span class="group-toggle-arrow">▾</span>
                   </div>
@@ -407,7 +427,7 @@
                 <!-- GROUP 2: TACTICAL OVERLAYS (BOTH STREET & VECTOR) -->
                 <div class="layer-group" id="layer-group-tactical">
                   <div class="layer-group-header" data-group="tactical">
-                    <span class="group-title">🎯 TACTICAL OVERLAYS</span>
+                    <span class="group-title"><svg class="ms-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg> TACTICAL OVERLAYS</span>
                     <span class="group-count-badge" id="tactical-group-count"></span>
                     <span class="group-toggle-arrow">▾</span>
                   </div>
@@ -434,7 +454,7 @@
                 <!-- GROUP 3: VECTOR BASEMAP -->
                 <div class="layer-group" id="layer-group-vector">
                   <div class="layer-group-header" data-group="vector">
-                    <span class="group-title">🗺️ VECTOR BASEMAP <span class="vector-only-pill" title="Rendered in native vector map; OpenStreetMap provides these in Tile Overlay">[Vector Map]</span></span>
+                    <span class="group-title"><svg class="ms-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg> VECTOR BASEMAP <span class="vector-only-pill" title="Rendered in native vector map; OpenStreetMap provides these in Tile Overlay">[Vector Map]</span></span>
                     <span class="group-count-badge" id="vector-group-count"></span>
                     <span class="group-toggle-arrow">▾</span>
                   </div>
@@ -480,7 +500,7 @@
               class="brutal-btn btn-xs map-corner-clear-btn"
               title="Clear Active Tower/Site Selection, What-If Planning &amp; Overlays (Esc)"
             >
-              ✖ Clear Selection
+              <svg class="ms-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg> Clear Selection
             </button>
             <!-- Picture-in-Picture Minimap (TASK-1028) -->
             <div id="map-minimap" class="map-minimap" title="Click anywhere on minimap to center viewport" role="region" aria-label="Regional Minimap">
@@ -491,7 +511,7 @@
             <!-- What-If Scenario Floating Drawer / Status Bar (TASK-1106) -->
             <div id="whatif-scenario-panel" class="whatif-scenario-panel hidden" role="region" aria-label="What-If Scenario Status Bar">
               <div class="whatif-panel-header">
-                <span class="telemetry-badge whatif-badge">⚡ WHAT-IF</span>
+                <span class="telemetry-badge whatif-badge"><svg class="ms-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 4 14 12 14 11 22 20 10 12 10 13 2"/></svg> WHAT-IF</span>
                 <span class="whatif-panel-desc">Tactical Coverage &amp; Backhaul Evaluation</span>
               </div>
               <div class="whatif-metrics">
@@ -547,22 +567,22 @@
                 Set Candidate
               </button>
               <button type="button" id="sel-chain-btn" class="brutal-btn btn-xs" title="Add site to multi-hop trunk corridor chain">
-                [🔗 + Chain]
+                [+ Chain]
               </button>
               <button type="button" id="sel-node-a-btn" class="brutal-btn btn-xs" title="Set as Node A (Origin)">
-                [🎯 Node A]
+                [Node A]
               </button>
               <button type="button" id="sel-node-b-btn" class="brutal-btn btn-xs" title="Set as Node B (Target)">
-                [🎯 Node B]
+                [Node B]
               </button>
               <button type="button" id="sel-whatif-btn" class="brutal-btn btn-xs whatif-toggle-btn" title="Toggle candidate in What-If scenario">
                 [+ What-If]
               </button>
               <button type="button" id="sel-landowner-brief-btn" class="brutal-btn btn-xs btn-accent" title="Open Landowner Host Brief &amp; Equipment MOU">
-                [📄 Landowner Brief]
+                [Landowner Brief]
               </button>
               <button type="button" id="sel-solar-sizing-btn" class="brutal-btn btn-xs" title="Open Winter Solar &amp; Battery Autonomy Calculator">
-                [☀️ Solar Sizing]
+                [Solar Sizing]
               </button>
               <button type="button" id="open-pitch-sheet-btn" class="brutal-btn btn-xs btn-accent">
                 1-Page Landowner Pitch Sheet
@@ -684,7 +704,7 @@
                   <option value="HELTEC_V3_HOME">Heltec V3</option>
                   <option value="SENSECAP_T1000E">SenseCAP T1000-E</option>
                 </select>
-                <button type="button" id="backhaul-pick-a-btn" class="brutal-btn btn-xs backhaul-pick-btn" title="Pick Node A directly from the map">🎯 Map Pick</button>
+                <button type="button" id="backhaul-pick-a-btn" class="brutal-btn btn-xs backhaul-pick-btn" title="Pick Node A directly from the map"><svg class="ms-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg> Map Pick</button>
               </div>
             </div>
             <button
@@ -707,7 +727,7 @@
                   <option value="HELTEC_V3_HOME">Heltec V3</option>
                   <option value="SENSECAP_T1000E">SenseCAP T1000-E</option>
                 </select>
-                <button type="button" id="backhaul-pick-b-btn" class="brutal-btn btn-xs backhaul-pick-btn" title="Pick Node B directly from the map">🎯 Map Pick</button>
+                <button type="button" id="backhaul-pick-b-btn" class="brutal-btn btn-xs backhaul-pick-btn" title="Pick Node B directly from the map"><svg class="ms-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg> Map Pick</button>
               </div>
             </div>
             <button
@@ -716,7 +736,7 @@
               class="brutal-btn btn-xs btn-accent"
               title="Trace optimal multi-hop mesh route bridging Node A and Node B"
             >
-              ⚡ Trace Route
+              <svg class="ms-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 4 14 12 14 11 22 20 10 12 10 13 2"/></svg> Trace Route
             </button>
             <span id="mesh-route-telemetry" class="telemetry-badge" style="display: none;"></span>
             <span id="backhaul-pick-indicator" class="telemetry-badge pick-indicator" style="display: none;">CLICK TOWER ON MAP</span>
@@ -724,22 +744,22 @@
 
             <div id="backhaul-corridor-section" class="backhaul-corridor-section">
               <div class="backhaul-corridor-header">
-                <span class="corridor-title-badge">🔗 MULTI-HOP TRUNK CORRIDOR BUILDER</span>
+                <span class="corridor-title-badge"><svg class="ms-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l2.12-2.12a5 5 0 0 0-7.07-7.07L10.7 5.2"/><path d="M14 11a5 5 0 0 0-7.07 0L4.8 13.12a5 5 0 0 0 7.07 7.07l1.41-1.41"/></svg> MULTI-HOP TRUNK CORRIDOR BUILDER</span>
                 <span class="corridor-subtitle">Chain relay high-sites across basins &amp; borders</span>
               </div>
               <div class="corridor-chain-wrapper">
                 <div id="corridor-chain-chips" class="corridor-chain-chips">
-                  <span class="corridor-empty-placeholder">Click "[🔗 + Chain]" on any tower/node popup to chain relay hops</span>
+                  <span class="corridor-empty-placeholder">Click "[+ Chain]" on any tower/node popup to chain relay hops</span>
                 </div>
                 <div class="corridor-actions-row">
                   <button id="corridor-pick-btn" type="button" class="brutal-btn btn-sm" title="Click sites directly on the map sequentially to append to the chain">
-                    🎯 Pick on Map
+                    <svg class="ms-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg> Pick on Map
                   </button>
                   <button id="corridor-eval-btn" type="button" class="brutal-btn btn-sm btn-primary" disabled>
-                    ⚡ Evaluate Corridor
+                    <svg class="ms-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 4 14 12 14 11 22 20 10 12 10 13 2"/></svg> Evaluate Corridor
                   </button>
                   <button id="corridor-clear-btn" type="button" class="brutal-btn btn-sm btn-clear-selection">
-                    ✖ Clear Chain
+                    <svg class="ms-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg> Clear Chain
                   </button>
                 </div>
               </div>
@@ -786,6 +806,13 @@
 
       <!-- RIGHT SIDEBAR: 3 INTERACTIVE WORKBENCH TABS -->
       <aside class="right-sidebar" aria-label="Mesh Planning Workbench Tools">
+        <nav class="workbench-mode-pills" aria-label="Workbench modes" role="tablist">
+          <button type="button" class="mode-pill active" role="tab" aria-selected="true" data-mode="plan">1. Plan &amp; Link</button>
+          <button type="button" class="mode-pill" role="tab" aria-selected="false" data-mode="optimize">2. Optimize &amp; Fabric</button>
+          <button type="button" class="mode-pill" role="tab" aria-selected="false" data-mode="live">3. Live Mesh</button>
+          <button type="button" class="mode-pill" role="tab" aria-selected="false" data-mode="field">4. Field Ops</button>
+        </nav>
+
         <nav class="workbench-tabs tab-buttons" role="tablist">
           <button
             type="button"
@@ -793,6 +820,7 @@
             role="tab"
             aria-selected="true"
             data-tab="tab-home-check"
+            data-mode-group="plan"
             title="1. My Home Checkup (360° Reach &amp; Aiming)"
           >
             1. Home Check
@@ -803,6 +831,7 @@
             role="tab"
             aria-selected="false"
             data-tab="tab-optimizer"
+            data-mode-group="optimize"
             title="2. Regional Minimum Set-Cover Backbone Optimizer"
           >
             2. Optimizer
@@ -813,6 +842,7 @@
             role="tab"
             aria-selected="false"
             data-tab="tab-registry"
+            data-mode-group="field"
             title="3. Living Mesh SQLite Registry &amp; Site Status"
           >
             3. Registry
@@ -823,6 +853,7 @@
             role="tab"
             aria-selected="false"
             data-tab="tab-solar"
+            data-mode-group="optimize"
             title="4. Winter Mountaintop Solar &amp; Battery Survival Simulator"
           >
             4. Solar
@@ -833,6 +864,7 @@
             role="tab"
             aria-selected="false"
             data-tab="tab-telemetry"
+            data-mode-group="live"
             title="5. Ground-Truth Meshtastic Wardrive Log Calibration"
           >
             5. Wardrive
@@ -843,6 +875,7 @@
             role="tab"
             aria-selected="false"
             data-tab="tab-advisor"
+            data-mode-group="plan"
             title="6. RF Engineering Best-Practice &amp; Contention-Aware Role Advisor"
           >
             RF Advisor
@@ -853,6 +886,7 @@
             role="tab"
             aria-selected="false"
             data-tab="tab-mqtt"
+            data-mode-group="live"
             title="7. Meshtastic MQTT Telemetry &amp; Unobserved Municipal Coverage Gaps"
           >
             MQTT &amp; Gaps
@@ -863,6 +897,7 @@
             role="tab"
             aria-selected="false"
             data-tab="tab-packs"
+            data-mode-group="field"
             title="8. Regional Data Packs &amp; Infrastructure Datasets"
             id="tab-packs-btn"
           >
@@ -1067,7 +1102,7 @@
               class="brutal-btn btn-xs btn-accent"
               title="Propose research site or community node"
             >
-              ➕ Propose Site
+              + Propose Site
             </button>
             <button
               type="button"
@@ -1075,7 +1110,7 @@
               class="brutal-btn btn-xs"
               title="Import community site pack snapshot JSON"
             >
-              📥 Import Pack
+              <svg class="ms-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Import Pack
             </button>
             <button
               type="button"
@@ -1309,7 +1344,7 @@
             <!-- Alert Box for TOWN_KILLER_RISK -->
             <div id="advisor-town-killer-alert" class="alert-town-killer" style="display: none;">
               <div class="alert-header">
-                <span class="alert-icon">⚠️</span>
+                <span class="alert-icon"><svg class="ms-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></span>
                 <strong>[HAZARD: TOWN_KILLER_RISK DETECTED]</strong>
               </div>
               <p id="advisor-risk-message" class="alert-body">
@@ -1559,7 +1594,7 @@
   <div id="custom-site-modal" class="modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="custom-site-title">
     <div class="modal-card brutal-card" style="max-width: 520px; width: 92%;">
       <div class="modal-header">
-        <h3 id="custom-site-title" class="modal-title">📌 Pin Custom Mesh Node</h3>
+        <h3 id="custom-site-title" class="modal-title"><svg class="ms-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg> Pin Custom Mesh Node</h3>
         <button id="close-custom-site-modal-btn" type="button" class="btn-close" aria-label="Close modal">&times;</button>
       </div>
       <form id="custom-site-form" class="modal-body custom-site-form">
@@ -1627,7 +1662,7 @@
   <div id="proposal-modal" class="modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="proposal-title">
     <div class="modal-card brutal-card" style="max-width: 540px; width: 92%;">
       <div class="modal-header">
-        <h3 id="proposal-title" class="modal-title">➕ Propose Community Research Site</h3>
+        <h3 id="proposal-title" class="modal-title"><svg class="ms-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Propose Community Research Site</h3>
         <button id="close-proposal-modal-btn" type="button" class="btn-close" aria-label="Close modal">&times;</button>
       </div>
       <form id="proposal-form" class="modal-body custom-site-form">
@@ -1696,7 +1731,7 @@
   <div id="import-pack-modal" class="modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="import-pack-title">
     <div class="modal-card brutal-card" style="max-width: 580px; width: 92%;">
       <div class="modal-header">
-        <h3 id="import-pack-title" class="modal-title">📥 Import Community Pack Snapshot</h3>
+        <h3 id="import-pack-title" class="modal-title"><svg class="ms-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Import Community Pack Snapshot</h3>
         <button id="close-import-pack-modal-btn" type="button" class="btn-close" aria-label="Close modal">&times;</button>
       </div>
       <form id="import-pack-form" class="modal-body custom-site-form">
@@ -1725,7 +1760,7 @@
   <div id="provisioning-modal" class="modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="prov-modal-title">
     <div class="modal-card brutal-card prov-modal-card" style="max-width: 680px; width: 94%;">
       <div class="modal-header">
-        <h3 id="prov-modal-title" class="modal-title">📡 Multi-Protocol Node Provisioning</h3>
+        <h3 id="prov-modal-title" class="modal-title"><svg class="ms-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20v-9M9 20h6M12 11l-3-4h6l-3 4z"/><path d="M7.5 4.5a6.5 6.5 0 0 0 0 9M16.5 4.5a6.5 6.5 0 0 1 0 9"/></svg> Multi-Protocol Node Provisioning</h3>
         <button id="close-provisioning-modal-btn" type="button" class="btn-close" aria-label="Close modal">[X]</button>
       </div>
       <div class="modal-body prov-modal-body">
@@ -1760,7 +1795,7 @@
             <textarea id="prov-raw-content" class="brutal-textarea prov-raw-box" readonly rows="7"></textarea>
             <div class="prov-action-bar">
               <button id="prov-copy-btn" type="button" class="brutal-btn btn-primary btn-sm">
-                📋 Copy to Clipboard
+                <svg class="ms-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> Copy to Clipboard
               </button>
               <span id="prov-copy-status" class="mono-highlight"></span>
             </div>
@@ -1817,11 +1852,11 @@
           </label>
         </div>
         <div class="modal-actions" style="margin-top: 14px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px;">
-          <button id="pin-remove-btn" type="button" class="brutal-btn btn-xs btn-danger">✖ Remove Pin</button>
-          <button id="pin-simulate-btn" type="button" class="brutal-btn btn-xs btn-accent">⚡ Update What-If</button>
-          <button id="pin-save-btn" type="button" class="brutal-btn btn-xs btn-primary">💾 Save to Registry</button>
-          <button id="pin-landowner-brief-btn" type="button" class="brutal-btn btn-xs">[📄 Landowner Brief]</button>
-          <button id="pin-solar-sizing-btn" type="button" class="brutal-btn btn-xs">[☀️ Solar Sizing]</button>
+          <button id="pin-remove-btn" type="button" class="brutal-btn btn-xs btn-danger"><svg class="ms-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg> Remove Pin</button>
+          <button id="pin-simulate-btn" type="button" class="brutal-btn btn-xs btn-accent"><svg class="ms-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 4 14 12 14 11 22 20 10 12 10 13 2"/></svg> Update What-If</button>
+          <button id="pin-save-btn" type="button" class="brutal-btn btn-xs btn-primary"><svg class="ms-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg> Save to Registry</button>
+          <button id="pin-landowner-brief-btn" type="button" class="brutal-btn btn-xs">[Landowner Brief]</button>
+          <button id="pin-solar-sizing-btn" type="button" class="brutal-btn btn-xs">[Solar Sizing]</button>
           <button id="pin-close-btn" type="button" class="brutal-btn btn-xs">Close</button>
         </div>
       </div>
@@ -1888,7 +1923,7 @@
 
         <div class="modal-actions" style="margin-top: 14px; display: flex; justify-content: flex-end; gap: 8px;">
           <button id="fieldkit-calc-btn" type="button" class="brutal-btn btn-xs">Calculate Size</button>
-          <button id="fieldkit-stage-btn" type="button" class="brutal-btn btn-xs btn-accent">⚡ Stage Field Kit</button>
+          <button id="fieldkit-stage-btn" type="button" class="brutal-btn btn-xs btn-accent"><svg class="ms-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 4 14 12 14 11 22 20 10 12 10 13 2"/></svg> Stage Field Kit</button>
           <button id="fieldkit-close-btn" type="button" class="brutal-btn btn-xs">Cancel</button>
         </div>
 
@@ -1901,7 +1936,7 @@
   <div id="tower-info-modal" class="modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="tower-info-title">
     <div class="modal-card brutal-card" style="max-width: 520px; width: 92%;">
       <div class="modal-header">
-        <h3 id="tower-info-title" class="modal-title">🗼 Civic High-Site Infrastructure</h3>
+        <h3 id="tower-info-title" class="modal-title"><svg class="ms-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21l4-17 4 17M6 21h12M9.2 15h5.6M10.4 10h3.2"/><circle cx="12" cy="4" r="1.3"/></svg> Civic High-Site Infrastructure</h3>
         <button id="close-tower-info-modal-btn" type="button" class="btn-close" aria-label="Close modal">&times;</button>
       </div>
       <div id="tower-info-body" class="modal-body tower-info-body">
@@ -1914,7 +1949,7 @@
   <div id="telemetry-node-modal" class="modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="telemetry-node-title">
     <div class="modal-card brutal-card" style="max-width: 520px; width: 92%;">
       <div class="modal-header">
-        <h3 id="telemetry-node-title" class="modal-title">📡 Live Mesh Telemetry Node</h3>
+        <h3 id="telemetry-node-title" class="modal-title"><svg class="ms-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20v-9M9 20h6M12 11l-3-4h6l-3 4z"/><path d="M7.5 4.5a6.5 6.5 0 0 0 0 9M16.5 4.5a6.5 6.5 0 0 1 0 9"/></svg> Live Mesh Telemetry Node</h3>
         <button id="close-telemetry-node-modal-btn" type="button" class="btn-close" aria-label="Close modal">&times;</button>
       </div>
       <div id="telemetry-node-body" class="modal-body telemetry-node-body">
@@ -1927,9 +1962,9 @@
   <div id="landowner-dossier-modal" class="modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="landowner-dossier-title">
     <div class="modal-card brutal-card" style="max-width: 780px; width: 94%;">
       <div class="modal-header">
-        <h3 id="landowner-dossier-title" class="modal-title">[📄 LANDOWNER HOST BRIEF & EQUIPMENT MOU]</h3>
+        <h3 id="landowner-dossier-title" class="modal-title">[LANDOWNER HOST BRIEF &amp; EQUIPMENT MOU]</h3>
         <div style="display: flex; align-items: center; gap: 8px;">
-          <button id="print-landowner-brief-btn" type="button" class="brutal-btn btn-xs btn-accent">[🖨️ Print / Save PDF]</button>
+          <button id="print-landowner-brief-btn" type="button" class="brutal-btn btn-xs btn-accent">[Print / Save PDF]</button>
           <button id="close-landowner-modal-btn" type="button" class="btn-close" aria-label="Close modal">&times;</button>
         </div>
       </div>
@@ -1943,7 +1978,7 @@
   <div id="solar-autonomy-modal" class="modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="solar-autonomy-title">
     <div class="modal-card brutal-card" style="max-width: 820px; width: 94%;">
       <div class="modal-header">
-        <h3 id="solar-autonomy-title" class="modal-title">[☀️ WINTER SOLAR & BATTERY AUTONOMY CALCULATOR]</h3>
+        <h3 id="solar-autonomy-title" class="modal-title">[WINTER SOLAR &amp; BATTERY AUTONOMY CALCULATOR]</h3>
         <button id="close-solar-modal-btn" type="button" class="btn-close" aria-label="Close modal">&times;</button>
       </div>
       <div id="solar-autonomy-body" class="modal-body solar-autonomy-body">
@@ -1993,6 +2028,11 @@
 
   <!-- Optional Leaflet JS (falls back cleanly to built-in SVG Geodetic Map if offline) -->
   <script src="/static/vendor/leaflet/leaflet.js"></script>
+  <script src="/static/modules/icons.js"></script>
+  <script src="/static/modules/vector_map.js"></script>
+  <script src="/static/modules/leaflet_sync.js"></script>
+  <script src="/static/modules/fresnel_chart.js"></script>
+  <script src="/static/modules/modals_tabs.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

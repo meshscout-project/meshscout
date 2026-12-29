@@ -6,6 +6,77 @@
 (function () {
   "use strict";
 
+  function renderIcon(name, opts) {
+    return globalThis.MeshScoutModules && globalThis.MeshScoutModules.icons
+      ? globalThis.MeshScoutModules.icons.getIconSvg(name, opts)
+      : "";
+  }
+
+  function renderWhatIfLabel(inWhatIf) {
+    if (!inWhatIf) {
+      return "[+ What-If]";
+    }
+    const icon = renderIcon("check", { size: 11 });
+    return `[${icon || "OK"} In What-If]`;
+  }
+
+  let stageProgressCtrl = null;
+
+  function withStageProgress(stages, fn) {
+    const mod = globalThis.MeshScoutModules && globalThis.MeshScoutModules.modalsTabs;
+    if (!stageProgressCtrl && mod && typeof mod.createStageProgressController === "function") {
+      stageProgressCtrl = mod.createStageProgressController(typeof document !== "undefined" ? document : null);
+    }
+    if (stageProgressCtrl) {
+      stageProgressCtrl.start(stages);
+    }
+    return Promise.resolve().then(fn).finally(() => {
+      if (stageProgressCtrl) {
+        stageProgressCtrl.stop();
+      }
+    });
+  }
+
+  function guardOnlineTileEgress(mode, savePref) {
+    if (mode !== "online" || state.useTileOverlay) {
+      return false;
+    }
+    const lsMod = globalThis.MeshScoutModules && globalThis.MeshScoutModules.leafletSync;
+    if (!lsMod || typeof lsMod.hasOsmTileEgressConsent !== "function" || lsMod.hasOsmTileEgressConsent(state)) {
+      return false;
+    }
+    if (typeof lsMod.requestOsmTileEgressGuard !== "function") {
+      return false;
+    }
+    return lsMod.requestOsmTileEgressGuard(
+      typeof document !== "undefined" ? document : null,
+      () => {
+        state.osmTileEgressConsent = true;
+        setMapDisplayMode("online", savePref);
+      },
+      () => {
+        state.useTileOverlay = false;
+        updateMapModeUI();
+      }
+    );
+  }
+
+  function wireWorkbenchModePills() {
+    const mod = globalThis.MeshScoutModules && globalThis.MeshScoutModules.modalsTabs;
+    const pills = qsa(".mode-pill[data-mode]");
+    if (!pills.length) {
+      return;
+    }
+    pills.forEach((pill) => {
+      pill.addEventListener("click", () => {
+        const mode = pill.getAttribute("data-mode");
+        if (mod && typeof mod.applyWorkbenchModeFilter === "function") {
+          mod.applyWorkbenchModeFilter(mode, document);
+        }
+      });
+    });
+  }
+
   const state = {
     hostedMode: false,
     supportedStates: [],
@@ -634,7 +705,7 @@
     if (!container) return;
 
     if (!state.corridorSiteIds || state.corridorSiteIds.length === 0) {
-      container.innerHTML = '<span class="corridor-empty-placeholder">Click "[🔗 + Chain]" on any tower/node popup to chain relay hops</span>';
+      container.innerHTML = '<span class="corridor-empty-placeholder">Click "[+ Chain]" on any tower/node popup to chain relay hops</span>';
       return;
     }
 
@@ -651,7 +722,7 @@
             ${idx > 0 ? `<button type="button" class="corridor-chip-move-btn btn-chip-left" data-index="${idx}" title="Move earlier in chain">◀</button>` : ''}
             ${idx < state.corridorSiteIds.length - 1 ? `<button type="button" class="corridor-chip-move-btn btn-chip-right" data-index="${idx}" title="Move later in chain">▶</button>` : ''}
           </div>
-          <button type="button" class="corridor-chip-remove" data-index="${idx}" title="Remove from chain">✖</button>
+          <button type="button" class="corridor-chip-remove" data-index="${idx}" title="Remove from chain">${renderIcon("close", { size: 12 }) || "[x]"}</button>
         </div>
       `);
       if (idx < state.corridorSiteIds.length - 1) {
@@ -736,7 +807,7 @@
     const evalBtn = qs("#corridor-eval-btn");
     if (evalBtn) {
       evalBtn.disabled = true;
-      evalBtn.textContent = "⚡ Evaluating...";
+      evalBtn.textContent = "Evaluating...";
     }
 
     try {
@@ -888,109 +959,26 @@
     } finally {
       if (evalBtn) {
         evalBtn.disabled = state.corridorSiteIds.length < 2;
-        evalBtn.textContent = "⚡ Evaluate Corridor";
+        evalBtn.textContent = "Evaluate Corridor";
       }
     }
   }
 
   function buildSitePopupHtml(site) {
-    if (!site) return "";
-    const isNodeA = state.linkMode === "backhaul" && site.site_id === state.backhaulNodeAId;
-    const isNodeB = state.linkMode === "backhaul" && site.site_id === state.backhaulNodeBId;
-    const inChain = state.corridorSiteIds && state.corridorSiteIds.includes(site.site_id);
-    const inWhatIf = state.whatIfSiteIds && state.whatIfSiteIds.includes(site.site_id);
-    const statusUpper = (site.status || "candidate").toUpperCase();
-
-    const elev = Number(site.elevation_m || 0);
-    const mast = Number(site.mast_height_m || 10);
-    const stype = (site.site_type || "").toLowerCase();
-    const isMegaSummit = stype === "mountain_peak" || elev >= 750 || (elev >= 500 && mast >= 30);
-    const isCivicInfill = !isMegaSummit && (stype === "water_tower" || stype === "communications_tower" || stype === "silo" || mast >= 15);
-    const archetypeBadge = isMegaSummit
-      ? `<span class="badge-endpoint" style="color:#ffb74d;font-weight:800;background:rgba(255,183,77,0.1);padding:1px 4px;border:1px solid #ffb74d;" title="Tier 1 Alpine Mega-Summit: Split-Horizon Dual-Radio Bridge Required">[ARCHETYPE: ALPINE SUMMIT]</span>`
-      : isCivicInfill
-      ? `<span class="badge-endpoint" style="color:#26c6da;font-weight:800;background:rgba(38,198,218,0.1);padding:1px 4px;border:1px solid #26c6da;" title="Tier 2 Civic Infill: Local Sector / Downtilted Ingress">[ARCHETYPE: CIVIC INFILL]</span>`
-      : `<span class="badge-endpoint" style="color:#b0bec5;font-weight:700;background:rgba(176,190,197,0.1);padding:1px 4px;border:1px solid #b0bec5;">[ARCHETYPE: BASE/CLIENT]</span>`;
-
-    return `
-      <div class="tower-popup-card site-popup-card">
-        <div class="tower-popup-header">
-          <h4 class="tower-popup-title">${escapeHtml(site.name || site.site_id)}</h4>
-          <div class="tower-popup-badges">
-            <span class="tower-type-pill" style="color:var(--accent-cyan);">${escapeHtml(site.site_type || "Site")}</span>
-            <span class="tower-tier-badge badge-friction-tier-1">[${escapeHtml(statusUpper)}]</span>
-            ${archetypeBadge}
-            ${isNodeA ? `<span class="badge-endpoint" style="color:#25d085;font-weight:800;">[NODE A]</span>` : ""}
-            ${isNodeB ? `<span class="badge-endpoint" style="color:#00e5ff;font-weight:800;">[NODE B]</span>` : ""}
-            ${inChain ? `<span class="badge-endpoint" style="color:#a78bfa;font-weight:800;">[IN CHAIN]</span>` : ""}
-          </div>
-        </div>
-        <div class="tower-popup-meta">
-          ID: <code>${escapeHtml(site.site_id)}</code> | Elev: <strong>${Math.round(site.elevation_m || 0)}m ASL</strong> | Mast: <strong>${Math.round(site.mast_height_m || 10)}m AGL</strong>
-          <br>Coords: <code>${Number(site.lat || 0).toFixed(4)}°N, ${Number(site.lon || 0).toFixed(4)}°W</code>
-          ${site.county ? ` | County: ${escapeHtml(site.county)}` : ""}
-        </div>
-        ${isMegaSummit ? `<div style="margin-top:4px;padding:3px 6px;background:rgba(255,183,77,0.15);border:1px solid #ffb74d;font-size:10px;font-family:var(--font-mono);color:#ffb74d;">⚡ Split-Horizon Dual-Radio Bridge Required (Never single-radio co-channel)</div>` : ""}
-        ${site.notes ? `<div class="tower-popup-notes">${escapeHtml(site.notes)}</div>` : ""}
-        <div class="tower-popup-actions">
-          <button type="button" class="brutal-btn btn-xs whatif-toggle-btn ${inWhatIf ? "active" : ""}" data-site-id="${escapeHtml(site.site_id)}">
-            ${inWhatIf ? "[✓ In What-If]" : "[+ What-If]"}
-          </button>
-          <button type="button" class="brutal-btn btn-xs tower-add-chain-btn" data-site-id="${escapeHtml(site.site_id)}" title="Add site to multi-hop backhaul corridor">[🔗 + Chain]</button>
-          <button type="button" class="brutal-btn btn-xs tower-pick-node-a-btn" data-site-id="${escapeHtml(site.site_id)}">[🎯 Node A]</button>
-          <button type="button" class="brutal-btn btn-xs tower-pick-node-b-btn" data-site-id="${escapeHtml(site.site_id)}">[🎯 Node B]</button>
-          <button type="button" class="brutal-btn btn-xs tower-landowner-brief-btn" data-site-id="${escapeHtml(site.site_id)}">[📄 Landowner Brief]</button>
-          <button type="button" class="brutal-btn btn-xs tower-solar-sizing-btn" data-site-id="${escapeHtml(site.site_id)}">[☀️ Solar Sizing]</button>
-        </div>
-      </div>
-    `;
+    const mod = globalThis.MeshScoutModules && globalThis.MeshScoutModules.modalsTabs;
+    const isNodeA = state.linkMode === "backhaul" && site && site.site_id === state.backhaulNodeAId;
+    const isNodeB = state.linkMode === "backhaul" && site && site.site_id === state.backhaulNodeBId;
+    const inChain = Boolean(site && state.corridorSiteIds && state.corridorSiteIds.includes(site.site_id));
+    const inWhatIf = Boolean(site && state.whatIfSiteIds && state.whatIfSiteIds.includes(site.site_id));
+    return mod.buildSitePopupCardHtml(site, { isNodeA, isNodeB, inChain, inWhatIf }, escapeHtml);
   }
 
   function buildTowerPopupHtml(tower) {
+    const mod = globalThis.MeshScoutModules && globalThis.MeshScoutModules.modalsTabs;
     const cfg = getTowerConfig(tower.site_type);
     const tier = resolveTowerFrictionTier(tower);
-    const tierBadge = tier === 1
-      ? `<span class="tower-tier-badge badge-friction-tier-1">[TIER 1: CIVIC / PUBLIC SAFETY]</span>`
-      : tier === 2
-      ? `<span class="tower-tier-badge badge-friction-tier-2">[TIER 2: AGRICULTURAL / CO-OP]</span>`
-      : `<span class="tower-tier-badge badge-friction-tier-3">[TIER 3: COMMERCIAL LEASE]</span>`;
-
-    const loc = tower.location || {};
-    const lat = loc.lat != null ? loc.lat : (tower.lat != null ? tower.lat : 0);
-    const lon = loc.lon != null ? loc.lon : (tower.lon != null ? tower.lon : 0);
-    const elev = loc.elevation_m != null ? loc.elevation_m : (tower.elevation_m || 0);
-    const mast = tower.mast_height_m != null ? tower.mast_height_m : 10.0;
-
-    return `
-      <div class="tower-popup-card">
-        <div class="tower-popup-header">
-          <h4 class="tower-popup-title">${escapeHtml(tower.name)}</h4>
-          <div class="tower-popup-badges">
-            <span class="tower-type-pill" style="color:${cfg.color};">${escapeHtml(cfg.label)} ${escapeHtml(cfg.name)}</span>
-            ${tierBadge}
-          </div>
-        </div>
-        <div class="tower-popup-meta">
-          Ground Elev: <strong>${Math.round(elev)}m ASL</strong> | Mast: <strong>${Math.round(mast)}m AGL</strong>
-          <br>Coords: <code>${Number(lat).toFixed(4)}°N, ${Number(lon).toFixed(4)}°W</code>
-        </div>
-        ${tower.notes ? `<div class="tower-popup-notes">${escapeHtml(tower.notes)}</div>` : ""}
-        ${tower.source_url && /^https?:\/\//i.test(tower.source_url) ? `<div class="tower-popup-url"><a href="${escapeHtml(tower.source_url)}" target="_blank" rel="noopener noreferrer">Source Link ↗</a></div>` : ""}
-        <div class="tower-popup-actions">
-          <button type="button" class="brutal-btn btn-xs whatif-toggle-btn ${state.whatIfSiteIds.includes(tower.site_id) ? "active" : ""}" data-site-id="${escapeHtml(tower.site_id)}">
-            ${state.whatIfSiteIds.includes(tower.site_id) ? "[✓ In What-If]" : "[+ What-If]"}
-          </button>
-          <button type="button" class="brutal-btn btn-xs tower-add-chain-btn" data-tower-id="${escapeHtml(tower.site_id)}" title="Add site to multi-hop backhaul corridor">[🔗 + Chain]</button>
-          <button type="button" class="brutal-btn btn-xs tower-pick-node-a-btn" data-tower-id="${escapeHtml(tower.site_id)}">[🎯 Node A]</button>
-          <button type="button" class="brutal-btn btn-xs tower-pick-node-b-btn" data-tower-id="${escapeHtml(tower.site_id)}">[🎯 Node B]</button>
-          <button type="button" class="brutal-btn btn-xs tower-landowner-brief-btn" data-tower-id="${escapeHtml(tower.site_id)}">[📄 Landowner Brief]</button>
-          <button type="button" class="brutal-btn btn-xs tower-solar-sizing-btn" data-tower-id="${escapeHtml(tower.site_id)}">[☀️ Solar Sizing]</button>
-          <button type="button" class="brutal-btn btn-xs btn-primary add-tower-candidate-btn" data-tower-id="${escapeHtml(tower.site_id)}">
-            [+ Add as Mesh Candidate]
-          </button>
-        </div>
-      </div>
-    `;
+    const inWhatIf = Boolean(state.whatIfSiteIds && state.whatIfSiteIds.includes(tower.site_id));
+    return mod.buildCivicTowerPopupCardHtml(tower, cfg, tier, inWhatIf, escapeHtml);
   }
 
   function showTowerInfoModal(tower) {
@@ -1131,84 +1119,8 @@
   }
 
   function buildTelemetryNodePopupHtml(node) {
-    const isMeshCore = (node.protocol || "").toLowerCase().includes("meshcore");
-    const coord = node.coordinate || node;
-    const lat = coord.lat != null ? coord.lat : (node.lat != null ? node.lat : 0);
-    const lon = coord.lon != null ? coord.lon : (node.lon != null ? node.lon : 0);
-    const elev = coord.elevation_m != null ? coord.elevation_m : (node.elevation_m || 0);
-
-    if (isMeshCore) {
-      const displayName = node.long_name || node.name || node.short_name || "MeshCore Node";
-      const destHash = (node.destination_hash || node.node_id || "").replace(/^mcore:|^rns:/, "").slice(0, 16);
-      const iface = node.interface || (node.hardware_model && node.hardware_model.includes("Reticulum / ") ? node.hardware_model.replace("Reticulum / ", "") : node.hardware_model) || "LoRaInterface";
-      const hops = node.hops_away != null ? node.hops_away : (node.hops != null ? node.hops : 0);
-      const snr = node.snr_db != null ? `${node.snr_db} dB` : "--";
-      const rssi = node.rssi_dbm != null ? `${node.rssi_dbm} dBm` : "--";
-      const lastHeard = node.last_heard_iso || node.timestamp_iso || "--";
-
-      return `
-        <div class="telemetry-popup-card">
-          <div class="telemetry-popup-header">
-            <h4 class="telemetry-popup-title">${escapeHtml(displayName)}</h4>
-            <div class="telemetry-popup-badges">
-              <span class="telemetry-badge badge-meshcore">[MCORE] MESHCORE / RETICULUM</span>
-            </div>
-          </div>
-          <div class="telemetry-popup-meta">
-            <div><strong>Destination Hash:</strong> <code>${escapeHtml(destHash)}</code></div>
-            <div><strong>Interface:</strong> ${escapeHtml(iface)}</div>
-            <div><strong>Hops:</strong> ${hops} | <strong>SNR:</strong> ${snr} | <strong>RSSI:</strong> ${rssi}</div>
-            <div><strong>Coords:</strong> <code>${Number(lat).toFixed(4)}°N, ${Number(lon).toFixed(4)}°W</code> (${Math.round(elev)}m ASL)</div>
-            <div><strong>Last Heard:</strong> ${escapeHtml(lastHeard)}</div>
-          </div>
-          <div class="telemetry-popup-actions">
-            <button type="button" class="brutal-btn btn-xs telemetry-add-chain-btn" data-node-id="${escapeHtml(node.node_id)}" title="Add node to multi-hop backhaul corridor">[🔗 + Chain]</button>
-            <button type="button" class="brutal-btn btn-xs tower-pick-node-a-btn" data-node-id="${escapeHtml(node.node_id)}">[🎯 Node A]</button>
-            <button type="button" class="brutal-btn btn-xs tower-pick-node-b-btn" data-node-id="${escapeHtml(node.node_id)}">[🎯 Node B]</button>
-            <button type="button" class="brutal-btn btn-xs btn-primary add-telemetry-candidate-btn" data-node-id="${escapeHtml(node.node_id)}">
-              [+ Add as Mesh Candidate]
-            </button>
-          </div>
-        </div>
-      `;
-    }
-
-    // Meshtastic
-    const shortName = node.short_name || "--";
-    const longName = node.long_name || "--";
-    const nodeId = node.node_id || "--";
-    const batt = node.battery_pct != null ? `${node.battery_pct}%` : "--";
-    const volt = node.voltage != null ? `${Number(node.voltage).toFixed(2)}V` : "--";
-    const snr = node.snr_db != null ? `${node.snr_db} dB` : "--";
-    const hops = node.hops_away != null ? node.hops_away : "--";
-    const channel = node.channel || "LongFast";
-    const lastHeard = node.last_heard_iso || "--";
-
-    return `
-      <div class="telemetry-popup-card">
-        <div class="telemetry-popup-header">
-          <h4 class="telemetry-popup-title">${escapeHtml(shortName)} &mdash; ${escapeHtml(longName)}</h4>
-          <div class="telemetry-popup-badges">
-            <span class="telemetry-badge badge-meshtastic">[MSH] MESHTASTIC NODE</span>
-          </div>
-        </div>
-        <div class="telemetry-popup-meta">
-          <div><strong>Node ID:</strong> <code>${escapeHtml(nodeId)}</code></div>
-          <div><strong>Channel:</strong> ${escapeHtml(channel)} | <strong>Hops Away:</strong> ${hops}</div>
-          <div><strong>Battery:</strong> ${batt} (${volt}) | <strong>SNR:</strong> ${snr}</div>
-          <div><strong>Coords:</strong> <code>${Number(lat).toFixed(4)}°N, ${Number(lon).toFixed(4)}°W</code> (${Math.round(elev)}m ASL)</div>
-          <div><strong>Last Heard:</strong> ${escapeHtml(lastHeard)}</div>
-        </div>
-        <div class="telemetry-popup-actions">
-          <button type="button" class="brutal-btn btn-xs telemetry-add-chain-btn" data-node-id="${escapeHtml(node.node_id)}" title="Add node to multi-hop backhaul corridor">[🔗 + Chain]</button>
-          <button type="button" class="brutal-btn btn-xs tower-pick-node-a-btn" data-node-id="${escapeHtml(node.node_id)}">[🎯 Node A]</button>
-          <button type="button" class="brutal-btn btn-xs tower-pick-node-b-btn" data-node-id="${escapeHtml(node.node_id)}">[🎯 Node B]</button>
-          <button type="button" class="brutal-btn btn-xs btn-primary add-telemetry-candidate-btn" data-node-id="${escapeHtml(node.node_id)}">
-            [+ Add as Mesh Candidate]
-          </button>
-        </div>
-      </div>
-    `;
+    const mod = globalThis.MeshScoutModules && globalThis.MeshScoutModules.modalsTabs;
+    return mod.buildTelemetryNodePopupCardHtml(node, escapeHtml);
   }
 
   function showTelemetryNodeModal(node) {
@@ -1384,7 +1296,7 @@
     state.sidebarCollapsed = nextCollapsed;
     try {
       localStorage.setItem("meshscout_sidebar_collapsed", nextCollapsed ? "true" : "false");
-    } catch (_) {}
+    } catch (err) { console.debug("sidebar persist", err); }
 
     const grid = qs(".workspace-grid");
     if (grid) {
@@ -1416,7 +1328,7 @@
     state.distanceUnit = unit;
     try {
       localStorage.setItem("meshscout_distance_unit", unit);
-    } catch (_) {}
+    } catch (err) { console.debug("distance unit persist", err); }
 
     qs("#unit-miles-btn")?.classList.toggle("active", unit === "mi");
     qs("#unit-km-btn")?.classList.toggle("active", unit === "km");
@@ -1439,35 +1351,9 @@
 
   // Conformal aspect ratio normalizer (prevents vertical/horizontal map squishing)
   function normalizeMapBounds(rawBounds, width = 900, height = 440) {
-    const padX = 42;
-    const padY = 28;
-    const usableW = width - padX * 2;
-    const usableH = height - padY * 2;
-
-    const minLat = rawBounds.minLat != null ? rawBounds.minLat : rawBounds.min_lat;
-    const maxLat = rawBounds.maxLat != null ? rawBounds.maxLat : rawBounds.max_lat;
-    const minLon = rawBounds.minLon != null ? rawBounds.minLon : rawBounds.min_lon;
-    const maxLon = rawBounds.maxLon != null ? rawBounds.maxLon : rawBounds.max_lon;
-
-    const centerLat = (minLat + maxLat) / 2;
-    const centerLon = (minLon + maxLon) / 2;
-    const cosPhi = Math.cos((centerLat * Math.PI) / 180);
-
-    const spanLat = Math.max(0.01, maxLat - minLat);
-    const spanLonEq = Math.max(0.01, (maxLon - minLon) * cosPhi);
-
-    // Uniform conformal scale S (pixels per degree of latitude)
-    const S = Math.min(usableW / spanLonEq, usableH / spanLat);
-
-    const visibleSpanLat = usableH / S;
-    const visibleSpanLon = usableW / (S * cosPhi);
-
-    return {
-      minLat: centerLat - visibleSpanLat / 2,
-      maxLat: centerLat + visibleSpanLat / 2,
-      minLon: centerLon - visibleSpanLon / 2,
-      maxLon: centerLon + visibleSpanLon / 2,
-    };
+    const vm = (globalThis.MeshScoutModules && globalThis.MeshScoutModules.vectorMap)
+      || (typeof require === "function" ? require("./modules/vector_map.js") : null);
+    return vm.normalizeMapBounds(rawBounds, width, height);
   }
 
   // Regional geodetic viewport bounds for active county / Champlain Valley (conformal 1:1)
@@ -1620,36 +1506,13 @@
   // GEODETIC COORDINATE PROJECTION (WGS84 -> SVG VIEWBOX 900x440)
   // ==========================================================================
   function projectLatLon(lat, lon, width = 900, height = 440, clamp = false) {
-    const padX = 42;
-    const padY = 28;
-    const usableW = width - padX * 2;
-    const usableH = height - padY * 2;
-
-    const xFrac = (lon - MAP_BOUNDS.minLon) / (MAP_BOUNDS.maxLon - MAP_BOUNDS.minLon);
-    const yFrac = (MAP_BOUNDS.maxLat - lat) / (MAP_BOUNDS.maxLat - MAP_BOUNDS.minLat);
-
-    const x = padX + xFrac * usableW;
-    const y = padY + yFrac * usableH;
-
-    if (clamp) {
-      return {
-        x: Math.max(12, Math.min(width - 12, x)),
-        y: Math.max(12, Math.min(height - 12, y)),
-      };
-    }
-    return { x, y };
+    const vm = globalThis.MeshScoutModules && globalThis.MeshScoutModules.vectorMap;
+    return vm.projectLatLonWithBounds(MAP_BOUNDS, lat, lon, { width, height, clamp });
   }
 
   function unprojectSvgXy(x, y, width = 900, height = 440) {
-    const padX = 42;
-    const padY = 28;
-    const usableW = width - padX * 2;
-    const usableH = height - padY * 2;
-    const xFrac = (x - padX) / usableW;
-    const yFrac = (y - padY) / usableH;
-    const lon = MAP_BOUNDS.minLon + xFrac * (MAP_BOUNDS.maxLon - MAP_BOUNDS.minLon);
-    const lat = MAP_BOUNDS.maxLat - yFrac * (MAP_BOUNDS.maxLat - MAP_BOUNDS.minLat);
-    return { lat, lon };
+    const vm = globalThis.MeshScoutModules && globalThis.MeshScoutModules.vectorMap;
+    return vm.unprojectSvgXyWithBounds(MAP_BOUNDS, x, y, width, height);
   }
 
   function openCustomSiteModal(lat, lon) {
@@ -1854,11 +1717,11 @@
         max_range_km: 45.0,
       });
 
-      const res = await fetch("/api/viewshed/composite", {
+      const res = await withStageProgress(["Sampling terrain", "Computing composite viewshed", "Evaluating backhaul links"], () => fetch("/api/viewshed/composite", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
-      });
+      }));
 
       if (res.ok) {
         const data = await res.json();
@@ -1929,11 +1792,11 @@
         include_active_nodes: true,
         max_range_km: 45.0,
       });
-      const res = await fetch("/api/viewshed/composite", {
+      const res = await withStageProgress(["Sampling terrain", "Computing active viewshed"], () => fetch("/api/viewshed/composite", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
-      });
+      }));
 
       if (res.ok) {
         const data = await res.json();
@@ -1958,7 +1821,7 @@
     document.querySelectorAll(`.whatif-toggle-btn[data-site-id="${siteId}"]`).forEach((btn) => {
       const inWhatIf = state.whatIfSiteIds.includes(siteId);
       btn.classList.toggle("active", inWhatIf);
-      btn.textContent = inWhatIf ? "[✓ In What-If]" : "[+ What-If]";
+      btn.textContent = inWhatIf ? "[In What-If]" : "[+ What-If]";
     });
     runWhatIfCompositeViewshed();
   }
@@ -2035,7 +1898,7 @@
     if (state.leafletMap) {
       try {
         state.leafletMap.closePopup();
-      } catch (_) {}
+      } catch (err) { console.debug("closePopup", err); }
     }
     closeTacticalPinCard();
     closeTowerInfoModal();
@@ -2285,7 +2148,7 @@
           [minLat, minLon],
           [maxLat, maxLon],
         ], { animate: true });
-      } catch (_) {}
+      } catch (err) { console.debug("fitBounds", err); }
       syncLeafletMap();
     }
     renderVectorMap();
@@ -2297,81 +2160,8 @@
   // PICTURE-IN-PICTURE MINIMAP ENGINE (#map-minimap & #minimap-svg)
   // ==========================================================================
   function renderMinimap() {
-    const miniSvg = qs("#minimap-svg");
-    if (!miniSvg) return;
-
-    const mW = 100;
-    const mH = 140;
-    const padX = 6;
-    const padY = 6;
-    const uW = mW - padX * 2;
-    const uH = mH - padY * 2;
-
-    const bounds = (state.minimapData && state.minimapData.bounds) || {
-      min_lat: 42.7269,
-      max_lat: 45.0131,
-      min_lon: -73.4379,
-      max_lon: -71.5033,
-    };
-
-    const cosPhi = Math.cos((43.87 * Math.PI) / 180);
-    const spanLat = bounds.max_lat - bounds.min_lat;
-    const spanLonEq = (bounds.max_lon - bounds.min_lon) * cosPhi;
-    const S = Math.min(uW / spanLonEq, uH / spanLat);
-    const drawnW = spanLonEq * S;
-    const drawnH = spanLat * S;
-    const offsetX = padX + (uW - drawnW) / 2;
-    const offsetY = padY + (uH - drawnH) / 2;
-
-    function projMini(lat, lon) {
-      return {
-        x: offsetX + (lon - bounds.min_lon) * cosPhi * S,
-        y: offsetY + (bounds.max_lat - lat) * S,
-      };
-    }
-
-    const mParts = [];
-    mParts.push(`<rect x="0" y="0" width="${mW}" height="${mH}" fill="oklch(0.10 0.015 155)" />`);
-
-    // State border polygon
-    const border = (state.minimapData && state.minimapData.state_border) || (state.mapLayers && state.mapLayers.state_border);
-    const borderCoords = (border && border.coordinates) || (border && border.geometry && border.geometry.coordinates && border.geometry.coordinates[0]) || FALLBACK_STATE_BORDER;
-    if (borderCoords && borderCoords.length) {
-      const bPts = borderCoords.map((pt) => {
-        const p = projMini(pt[1], pt[0]);
-        return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
-      }).join(" ");
-      mParts.push(`
-        <polygon points="${bPts}" fill="oklch(0.16 0.025 155)" stroke="oklch(0.42 0.05 155)" stroke-width="1.2" />
-      `);
-    }
-
-    // Lake Champlain miniature water body
-    const lcCoords = (state.mapLayers && state.mapLayers.lake_champlain && state.mapLayers.lake_champlain.coordinates) || FALLBACK_CHAMPLAIN_COORDS;
-    if (lcCoords && lcCoords.length) {
-      const lcPts = lcCoords.map((pt) => {
-        const p = projMini(pt[1], pt[0]);
-        return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
-      }).join(" ");
-      mParts.push(`
-        <polygon points="${lcPts}" fill="oklch(0.20 0.05 220 / 0.6)" stroke="oklch(0.30 0.05 220)" stroke-width="0.6" />
-      `);
-    }
-
-    // Viewport box
-    const tl = projMini(Math.min(bounds.max_lat, Math.max(bounds.min_lat, MAP_BOUNDS.maxLat)), Math.max(bounds.min_lon, Math.min(bounds.max_lon, MAP_BOUNDS.minLon)));
-    const br = projMini(Math.max(bounds.min_lat, Math.min(bounds.max_lat, MAP_BOUNDS.minLat)), Math.min(bounds.max_lon, Math.max(bounds.min_lon, MAP_BOUNDS.maxLon)));
-    const rx = Math.min(tl.x, br.x);
-    const ry = Math.min(tl.y, br.y);
-    const rw = Math.max(4, Math.abs(br.x - tl.x));
-    const rh = Math.max(4, Math.abs(br.y - tl.y));
-
-    mParts.push(`
-      <rect x="${rx.toFixed(1)}" y="${ry.toFixed(1)}" width="${rw.toFixed(1)}" height="${rh.toFixed(1)}" fill="oklch(0.76 0.17 155 / 0.28)" stroke="oklch(0.85 0.17 155)" stroke-width="1.4" stroke-dasharray="2 1" />
-      <circle cx="${(rx + rw / 2).toFixed(1)}" cy="${(ry + rh / 2).toFixed(1)}" r="2" fill="oklch(0.95 0.05 155)" />
-    `);
-
-    miniSvg.innerHTML = mParts.join("\n");
+    const vm = globalThis.MeshScoutModules && globalThis.MeshScoutModules.vectorMap;
+    vm.renderMinimapSvg(qs("#minimap-svg"), state, MAP_BOUNDS);
   }
 
   function handleHtmlMinimapClick(e) {
@@ -2379,63 +2169,25 @@
     if (!miniSvg) return;
     const rect = miniSvg.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
-
-    const mW = 100;
-    const mH = 140;
-    const clickX = ((e.clientX - rect.left) / rect.width) * mW;
-    const clickY = ((e.clientY - rect.top) / rect.height) * mH;
-
-    const bounds = (state.minimapData && state.minimapData.bounds) || {
-      min_lat: 42.7269,
-      max_lat: 45.0131,
-      min_lon: -73.4379,
-      max_lon: -71.5033,
-    };
-
-    const cosPhi = Math.cos((43.87 * Math.PI) / 180);
-    const spanLat = bounds.max_lat - bounds.min_lat;
-    const spanLonEq = (bounds.max_lon - bounds.min_lon) * cosPhi;
-    const uW = mW - 12;
-    const uH = mH - 12;
-    const S = Math.min(uW / spanLonEq, uH / spanLat);
-    const drawnW = spanLonEq * S;
-    const offsetX = 6 + (uW - drawnW) / 2;
-    const offsetY = 6 + (uH - (spanLat * S)) / 2;
-
-    const targetLon = bounds.min_lon + (clickX - offsetX) / (S * cosPhi);
-    const targetLat = bounds.max_lat - (clickY - offsetY) / S;
-
-    centerMapOn(
-      Math.max(bounds.min_lat, Math.min(bounds.max_lat, targetLat)),
-      Math.max(bounds.min_lon, Math.min(bounds.max_lon, targetLon))
+    const vm = globalThis.MeshScoutModules && globalThis.MeshScoutModules.vectorMap;
+    const pt = vm.unprojectMinimapClick(
+      state.minimapData && state.minimapData.bounds,
+      ((e.clientX - rect.left) / rect.width) * 100,
+      ((e.clientY - rect.top) / rect.height) * 140,
+      { baseX: 6, baseY: 6, uW: 88, uH: 128 }
     );
+    centerMapOn(pt.lat, pt.lon);
   }
 
   function handleEmbeddedMinimapClick(svgX, svgY) {
-    const bounds = (state.minimapData && state.minimapData.bounds) || {
-      min_lat: 42.7269,
-      max_lat: 45.0131,
-      min_lon: -73.4379,
-      max_lon: -71.5033,
-    };
-    const cosPhi = Math.cos((43.87 * Math.PI) / 180);
-    const spanLat = bounds.max_lat - bounds.min_lat;
-    const spanLonEq = (bounds.max_lon - bounds.min_lon) * cosPhi;
-    const innerW = 99;
-    const innerH = 124;
-    const S = Math.min(innerW / spanLonEq, innerH / spanLat);
-    const drawnW = spanLonEq * S;
-    const drawnH = spanLat * S;
-    const offsetX = 778 + (innerW - drawnW) / 2;
-    const offsetY = 295 + (innerH - drawnH) / 2;
-
-    const targetLon = bounds.min_lon + (svgX - offsetX) / (S * cosPhi);
-    const targetLat = bounds.max_lat - (svgY - offsetY) / S;
-
-    centerMapOn(
-      Math.max(bounds.min_lat, Math.min(bounds.max_lat, targetLat)),
-      Math.max(bounds.min_lon, Math.min(bounds.max_lon, targetLon))
+    const vm = globalThis.MeshScoutModules && globalThis.MeshScoutModules.vectorMap;
+    const pt = vm.unprojectMinimapClick(
+      state.minimapData && state.minimapData.bounds,
+      svgX,
+      svgY,
+      { baseX: 778, baseY: 295, uW: 99, uH: 124 }
     );
+    centerMapOn(pt.lat, pt.lon);
   }
 
   // ==========================================================================
@@ -2530,1174 +2282,144 @@
   // ==========================================================================
   // VECTOR GEODETIC & TOPOGRAPHIC MAP ENGINE (#vector-map-svg)
   // ==========================================================================
+  function collectMeshtasticOverlayNodes() {
+    if (!state.showMeshtasticNodes && !state.layerVisibility.meshtasticNodes) return [];
+    const nodes = state.telemetryNodes || [];
+    if (nodes.length > 0) {
+      return nodes.filter((n) => !n.protocol || n.protocol.toLowerCase().includes("meshtastic"));
+    }
+    return (state.mqttReport && state.mqttReport.heard_nodes) || DEFAULT_MQTT_HEARD_NODES;
+  }
+
+  function collectMeshCoreOverlayNodes() {
+    if (!state.showMeshCoreNodes && !state.layerVisibility.meshcoreNodes) return [];
+    const nodes = state.telemetryNodes || [];
+    const src = nodes.length > 0 ? nodes : FALLBACK_REGIONAL_TELEMETRY;
+    return src.filter((n) => n.protocol && n.protocol.toLowerCase().includes("meshcore"));
+  }
+
+  function collectCoverageGapsOverlay() {
+    if (!state.showCoverageGaps && !state.layerVisibility.coverageGaps) return [];
+    const rep = state.mqttReport;
+    return (rep && (rep.unobserved_gaps || (rep.report && rep.report.unobserved_gaps) || rep.gaps)) || DEFAULT_UNOBSERVED_GAPS;
+  }
+
+  function buildHeatmapOverlaySpec() {
+    if (!state.layerVisibility.heatmap) return null;
+    const origin = getHeatmapOrigin();
+    const vsDir = getActiveViewshedDirection();
+    const vsKey = buildViewshedCacheKey(origin);
+    const vsData = state.viewshedCache ? state.viewshedCache[vsKey] : null;
+    if (!vsData) fetchViewshedPolygon(origin);
+    return {
+      origin,
+      vsDir,
+      vsDirTag: getViewshedDirectionLabel(vsDir),
+      vsData,
+      gradId: "signal-heatmap-grad",
+    };
+  }
+
+  function findMapEntityCoord(sid) {
+    const s = state.sites.find((x) => x.site_id === sid);
+    if (s) return { lat: s.lat, lon: s.lon };
+    const pin = (state.adHocPins || []).find((x) => x.pin_id === sid || `adhoc_${x.pin_id}` === sid);
+    if (pin) return { lat: pin.lat, lon: pin.lon };
+    const t = (state.civicTowers || []).find((x) => x.site_id === sid);
+    if (!t) return null;
+    const loc = t.location || {};
+    return { lat: loc.lat != null ? loc.lat : t.lat, lon: loc.lon != null ? loc.lon : t.lon };
+  }
+
+  function buildMapOverlaySpec() {
+    return {
+      mshNodes: collectMeshtasticOverlayNodes(),
+      mcoreNodes: collectMeshCoreOverlayNodes(),
+      coverageGaps: collectCoverageGapsOverlay(),
+      heatmapSpec: buildHeatmapOverlaySpec(),
+      findEntityCoord: findMapEntityCoord,
+    };
+  }
+
   function renderVectorMap() {
     const svg = qs("#vector-map-svg");
     if (!svg) return;
-
+    const vm = globalThis.MeshScoutModules && globalThis.MeshScoutModules.vectorMap;
     const W = 900;
     const H = 440;
-    const parts = [];
-
-    // 1. Background & Tactical Grid Pattern & Canvas Clip Path
-    parts.push(`
-      <defs>
-        <pattern id="tactical-grid" width="45" height="44" patternUnits="userSpaceOnUse">
-          <path d="M 45 0 L 0 0 0 44" fill="none" stroke="oklch(0.22 0.02 155)" stroke-width="0.7" />
-        </pattern>
-        <clipPath id="map-canvas-clip">
-          <rect x="0" y="0" width="${W}" height="${H}" />
-        </clipPath>
-      </defs>
-      <rect x="0" y="0" width="${W}" height="${H}" fill="oklch(0.12 0.015 155)" />
-      <rect x="0" y="0" width="${W}" height="${H}" fill="url(#tactical-grid)" />
-    `);
-
-    // Begin clipped layer group for all cartographic features
-    parts.push(`<g id="cartographic-layers" clip-path="url(#map-canvas-clip)">`);
-
-    // 2. State Boundary (Active Region Border: QC, NH, NY, or VT)
-    const stateBorder = (state.mapLayers && state.mapLayers.state_border) ||
-      (!state.selectedState || state.selectedState === "VT" ? { coordinates: FALLBACK_STATE_BORDER } : null);
-    const borderCoords = stateBorder && (stateBorder.coordinates || (stateBorder.geometry && stateBorder.geometry.coordinates && stateBorder.geometry.coordinates[0]));
-    if (borderCoords && borderCoords.length) {
-      const borderPts = borderCoords.map((pt) => {
-        const p = projectLatLon(pt[1], pt[0], W, H, false);
-        return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
-      }).join(" ");
-      parts.push(`
-        <polygon
-          points="${borderPts}"
-          fill="none"
-          stroke="oklch(0.42 0.03 155)"
-          stroke-width="1.4"
-          stroke-dasharray="6 4"
-          opacity="0.85"
-        />
-      `);
-    }
-
-    // 2b. Amateur Radio Maidenhead Graticule Overlay (TASK-1045)
-    if (state.layerVisibility.graticule) {
-      const minLon = MAP_BOUNDS.minLon;
-      const maxLon = MAP_BOUNDS.maxLon;
-      const minLat = MAP_BOUNDS.minLat;
-      const maxLat = MAP_BOUNDS.maxLat;
-      const lonSpan = maxLon - minLon;
-
-      const isDetail = lonSpan < 1.8;
-      const stepLon = isDetail ? (5 / 60) : 1.0;
-      const stepLat = isDetail ? (2.5 / 60) : 0.5;
-
-      const firstLon = Math.floor(minLon / stepLon) * stepLon;
-      const firstLat = Math.floor(minLat / stepLat) * stepLat;
-
-      for (let lon = firstLon; lon <= maxLon + stepLon; lon += stepLon) {
-        const topPt = projectLatLon(maxLat, lon, W, H, false);
-        const botPt = projectLatLon(minLat, lon, W, H, false);
-        parts.push(`
-          <line
-            x1="${topPt.x.toFixed(1)}"
-            y1="${topPt.y.toFixed(1)}"
-            x2="${botPt.x.toFixed(1)}"
-            y2="${botPt.y.toFixed(1)}"
-            stroke="oklch(0.35 0.04 155 / 0.35)"
-            stroke-width="0.8"
-            stroke-dasharray="2 3"
-          />
-        `);
-      }
-
-      for (let lat = firstLat; lat <= maxLat + stepLat; lat += stepLat) {
-        const leftPt = projectLatLon(lat, minLon, W, H, false);
-        const rightPt = projectLatLon(lat, maxLon, W, H, false);
-        parts.push(`
-          <line
-            x1="${leftPt.x.toFixed(1)}"
-            y1="${leftPt.y.toFixed(1)}"
-            x2="${rightPt.x.toFixed(1)}"
-            y2="${rightPt.y.toFixed(1)}"
-            stroke="oklch(0.35 0.04 155 / 0.35)"
-            stroke-width="0.8"
-            stroke-dasharray="2 3"
-          />
-        `);
-      }
-    }
-
-    // 3. Lake Champlain & Islands (Water Layer)
-    if (state.layerVisibility.water) {
-      const lc = (state.mapLayers && state.mapLayers.lake_champlain) || { coordinates: FALLBACK_CHAMPLAIN_COORDS, islands: FALLBACK_ISLANDS };
-      const lcCoords = (lc.geometry && lc.geometry.coordinates && lc.geometry.coordinates[0]) || lc.coordinates || lc.exterior || FALLBACK_CHAMPLAIN_COORDS;
-      if (lcCoords && lcCoords.length) {
-        const champlainPts = lcCoords.map((pt) => {
-          const p = projectLatLon(pt[1], pt[0], W, H, false);
-          return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
-        }).join(" ");
-
-        parts.push(`
-          <polygon
-            points="${champlainPts}"
-            fill="oklch(0.15 0.03 220 / 0.55)"
-            stroke="oklch(0.32 0.05 215)"
-            stroke-width="1.2"
-          />
-        `);
-
-        // Render the 4 major islands within Lake Champlain as land polygons
-        const islands = lc.islands || FALLBACK_ISLANDS;
-        Object.values(islands).forEach((isl) => {
-          const islCoords = (isl.geometry && isl.geometry.coordinates && isl.geometry.coordinates[0]) || isl.coordinates || [];
-          if (!islCoords.length) return;
-          const islPts = islCoords.map((pt) => {
-            const p = projectLatLon(pt[1], pt[0], W, H, false);
-            return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
-          }).join(" ");
-
-          parts.push(`
-            <polygon
-              points="${islPts}"
-              fill="oklch(0.12 0.015 155)"
-              stroke="oklch(0.28 0.04 215)"
-              stroke-width="0.9"
-            />
-          `);
-
-          // Subtle island label if within active viewport
-          const midCoord = islCoords[Math.floor(islCoords.length / 2)];
-          if (
-            midCoord &&
-            midCoord[1] >= MAP_BOUNDS.minLat && midCoord[1] <= MAP_BOUNDS.maxLat &&
-            midCoord[0] >= MAP_BOUNDS.minLon && midCoord[0] <= MAP_BOUNDS.maxLon
-          ) {
-            const p = projectLatLon(midCoord[1], midCoord[0], W, H, false);
-            parts.push(`
-              <text x="${p.x.toFixed(1)}" y="${p.y.toFixed(1)}" text-anchor="middle" fill="oklch(0.48 0.02 155)" font-family="monospace" font-size="7.5" font-weight="600">${escapeHtml(isl.name.toUpperCase())}</text>
-            `);
-          }
-        });
-
-        // Lake Champlain tactical rotated label
-        if (MAP_BOUNDS.minLon <= -73.15 && MAP_BOUNDS.maxLon >= -73.45) {
-          const labelPt = projectLatLon(44.52, -73.33, W, H, false);
-          parts.push(`
-            <text x="${labelPt.x.toFixed(1)}" y="${labelPt.y.toFixed(1)}" fill="oklch(0.48 0.05 215)" font-family="monospace" font-size="10" letter-spacing="2" transform="rotate(-75 ${labelPt.x.toFixed(1)} ${labelPt.y.toFixed(1)})">
-              LAKE CHAMPLAIN
-            </text>
-          `);
-        }
-      }
-
-      // 4. Inland Lakes & Regional Water Bodies
-      const lakesMap = { ...(state.mapLayers && state.mapLayers.lakes) };
-      if (state.mapLayers && state.mapLayers.waterways) {
-        Object.entries(state.mapLayers.waterways).forEach(([k, v]) => {
-          const geom = v && v.geometry ? v.geometry.type : "";
-          if (geom === "Polygon" || (v.properties && v.properties.water_type === "lake")) {
-            lakesMap[k] = v;
-          }
-        });
-      }
-      Object.values(lakesMap).forEach((lake) => {
-        const coords = (lake.geometry && lake.geometry.coordinates && lake.geometry.coordinates[0]) || lake.coordinates || [];
-        if (!coords.length) return;
-        const pts = coords.map((pt) => {
-          const p = projectLatLon(pt[1], pt[0], W, H, false);
-          return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
-        }).join(" ");
-
-        parts.push(`
-          <polygon
-            points="${pts}"
-            fill="oklch(0.15 0.03 220 / 0.55)"
-            stroke="oklch(0.30 0.05 215)"
-            stroke-width="1.0"
-          />
-        `);
-
-        const midCoord = coords[0];
-        if (
-          midCoord &&
-          midCoord[1] >= MAP_BOUNDS.minLat && midCoord[1] <= MAP_BOUNDS.maxLat &&
-          midCoord[0] >= MAP_BOUNDS.minLon && midCoord[0] <= MAP_BOUNDS.maxLon
-        ) {
-          const p = projectLatLon(midCoord[1], midCoord[0], W, H, false);
-          parts.push(`
-            <text x="${p.x.toFixed(1)}" y="${(p.y - 4).toFixed(1)}" text-anchor="middle" fill="oklch(0.44 0.04 215)" font-family="monospace" font-size="8" font-weight="600" stroke="oklch(0.12 0.015 155)" stroke-width="2" paint-order="stroke fill">${escapeHtml(lake.name.toUpperCase())}</text>
-          `);
-        }
-      });
-
-      // 5. River Valley Corridors & Regional Waterways
-      const riversMap = { ...(state.mapLayers && state.mapLayers.rivers) };
-      if (state.mapLayers && state.mapLayers.waterways) {
-        Object.entries(state.mapLayers.waterways).forEach(([k, v]) => {
-          const geom = v && v.geometry ? v.geometry.type : "";
-          if (geom === "LineString" || (v.properties && v.properties.water_type === "river")) {
-            riversMap[k] = v;
-          }
-        });
-      }
-      Object.values(riversMap).forEach((river) => {
-        const coords = (river.geometry && river.geometry.coordinates) || river.coordinates || [];
-        if (!coords.length) return;
-        const pts = coords.map((pt) => {
-          const p = projectLatLon(pt[1], pt[0], W, H, false);
-          return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
-        }).join(" ");
-
-        parts.push(`
-          <polyline
-            points="${pts}"
-            fill="none"
-            stroke="oklch(0.38 0.06 210)"
-            stroke-width="1.2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-        `);
-
-        const visible = coords.filter((pt) => pt[1] >= MAP_BOUNDS.minLat && pt[1] <= MAP_BOUNDS.maxLat && pt[0] >= MAP_BOUNDS.minLon && pt[0] <= MAP_BOUNDS.maxLon);
-        if (visible.length) {
-          const mid = visible[Math.floor(visible.length / 2)];
-          const p = projectLatLon(mid[1], mid[0], W, H, false);
-          parts.push(`
-            <text x="${p.x.toFixed(1)}" y="${(p.y - 4).toFixed(1)}" fill="oklch(0.42 0.06 210)" font-family="monospace" font-size="8" font-weight="600" letter-spacing="1" stroke="oklch(0.12 0.015 155)" stroke-width="2" paint-order="stroke fill">${escapeHtml(river.name.toUpperCase())}</text>
-          `);
-        }
-      });
-    }
-
-    // 6. County Borders Layer
-    if (state.layerVisibility.counties && state.mapLayers && state.mapLayers.county_borders) {
-      Object.values(state.mapLayers.county_borders).forEach((cb) => {
-        const coords = (cb.geometry && cb.geometry.coordinates) || cb.coordinates || [];
-        if (!coords.length) return;
-        const pts = coords.map((pt) => {
-          const p = projectLatLon(pt[1], pt[0], W, H, false);
-          return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
-        }).join(" ");
-
-        parts.push(`
-          <polyline
-            points="${pts}"
-            fill="none"
-            stroke="oklch(0.24 0.02 155)"
-            stroke-width="1.0"
-            stroke-dasharray="3 4"
-          />
-        `);
-      });
-    }
-
-    // 7. Highway RF Corridors Layer
-    if (state.layerVisibility.corridors && state.mapLayers && state.mapLayers.highways) {
-      Object.values(state.mapLayers.highways).forEach((hwy) => {
-        const coords = (hwy.geometry && hwy.geometry.coordinates) || hwy.coordinates || [];
-        if (!coords.length) return;
-        const pts = coords.map((pt) => {
-          const p = projectLatLon(pt[1], pt[0], W, H, false);
-          return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
-        }).join(" ");
-
-        parts.push(`
-          <polyline
-            points="${pts}"
-            fill="none"
-            stroke="oklch(0.30 0.03 80)"
-            stroke-width="1.4"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-        `);
-
-        const visible = coords.filter((pt) => pt[1] >= MAP_BOUNDS.minLat && pt[1] <= MAP_BOUNDS.maxLat && pt[0] >= MAP_BOUNDS.minLon && pt[0] <= MAP_BOUNDS.maxLon);
-        if (visible.length) {
-          const mid = visible[Math.floor(visible.length / 2)];
-          const p = projectLatLon(mid[1], mid[0], W, H, false);
-          const refName = hwy.ref || hwy.name;
-          parts.push(`
-            <g class="hwy-badge" transform="translate(${p.x.toFixed(1)}, ${p.y.toFixed(1)})">
-              <rect x="-14" y="-7" width="28" height="14" rx="2" fill="oklch(0.14 0.02 80 / 0.92)" stroke="oklch(0.40 0.04 80)" stroke-width="0.8" />
-              <text x="0" y="3.5" text-anchor="middle" fill="oklch(0.85 0.04 80)" font-family="monospace" font-size="8" font-weight="700">${escapeHtml(refName)}</text>
-            </g>
-          `);
-        }
-      });
-    }
-
-    // 8. Green Mountain Spine & Summits Layer
-    if (state.layerVisibility.spine) {
-      const spineCoords = DEFAULT_SPINE_COORDS;
-
-      spineCoords.forEach((summit) => {
-        if (
-          summit.lat >= MAP_BOUNDS.minLat - 0.2 &&
-          summit.lat <= MAP_BOUNDS.maxLat + 0.2 &&
-          summit.lon >= MAP_BOUNDS.minLon - 0.2 &&
-          summit.lon <= MAP_BOUNDS.maxLon + 0.2
-        ) {
-          const pt = projectLatLon(summit.lat, summit.lon, W, H, false);
-          const rx = Math.max(18, (0.09 / (MAP_BOUNDS.maxLon - MAP_BOUNDS.minLon)) * (W - 84));
-          const ry = Math.max(28, (0.16 / (MAP_BOUNDS.maxLat - MAP_BOUNDS.minLat)) * (H - 56));
-          parts.push(`
-            <ellipse cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" rx="${rx.toFixed(1)}" ry="${ry.toFixed(1)}" fill="oklch(0.18 0.03 155 / 0.40)" stroke="oklch(0.28 0.04 155)" stroke-dasharray="4 3" pointer-events="none" />
-            <ellipse cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" rx="${(rx * 0.55).toFixed(1)}" ry="${(ry * 0.6).toFixed(1)}" fill="oklch(0.22 0.04 155 / 0.45)" stroke="oklch(0.34 0.05 155)" stroke-dasharray="2 2" pointer-events="none" />
-          `);
-        }
-      });
-
-      const spinePolyline = spineCoords.map((c) => {
-        const p = projectLatLon(c.lat, c.lon, W, H, false);
-        return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
-      }).join(" ");
-      parts.push(`
-        <polyline points="${spinePolyline}" fill="none" stroke="oklch(0.36 0.06 155)" stroke-width="1.4" stroke-dasharray="5 4" opacity="0.75" pointer-events="none" />
-      `);
-
-      // Mountain Summits & Passes Glyphs
-      if (state.mapLayers && state.mapLayers.summits) {
-        Object.values(state.mapLayers.summits).forEach((summit) => {
-          if (
-            summit.lat >= MAP_BOUNDS.minLat &&
-            summit.lat <= MAP_BOUNDS.maxLat &&
-            summit.lon >= MAP_BOUNDS.minLon &&
-            summit.lon <= MAP_BOUNDS.maxLon
-          ) {
-            const pt = projectLatLon(summit.lat, summit.lon, W, H, false);
-            const isPass = summit.type === "pass" || summit.type === "gap";
-            const glyph = isPass ? "⋀" : "▲";
-            parts.push(`
-              <g class="map-summit-node">
-                <text x="${pt.x.toFixed(1)}" y="${(pt.y + 4).toFixed(1)}" text-anchor="middle" fill="oklch(0.72 0.12 155)" font-size="10">${glyph}</text>
-                <text x="${(pt.x + 8).toFixed(1)}" y="${(pt.y - 1).toFixed(1)}" fill="oklch(0.85 0.08 155)" font-family="monospace" font-size="8.5" font-weight="700" stroke="oklch(0.12 0.015 155)" stroke-width="2" paint-order="stroke fill">${escapeHtml(summit.name.toUpperCase())}</text>
-                <text x="${(pt.x + 8).toFixed(1)}" y="${(pt.y + 8).toFixed(1)}" fill="oklch(0.55 0.03 155)" font-family="monospace" font-size="7.5" stroke="oklch(0.12 0.015 155)" stroke-width="2" paint-order="stroke fill">${Math.round(summit.elevation_m)}m</text>
-              </g>
-            `);
-          }
-        });
-      }
-    }
-
-    // 8b. Terrain-Conditioned Signal Quality and Viewshed Heatmap Layer (TASK-1033, TASK-1036 & TASK-1330)
-    if (state.layerVisibility.heatmap) {
-      const origin = getHeatmapOrigin();
-      const vsDir = getActiveViewshedDirection();
-      const vsDirTag = getViewshedDirectionLabel(vsDir);
-      const vsKey = buildViewshedCacheKey(origin);
-      const vsData = state.viewshedCache ? state.viewshedCache[vsKey] : null;
-
-      if (!vsData) {
-        fetchViewshedPolygon(origin);
-      }
-
-      const originPt = projectLatLon(origin.lat, origin.lon, W, H, false);
-      const usableH = H - 28 * 2;
-      const latKm = Math.max(0.001, (MAP_BOUNDS.maxLat - MAP_BOUNDS.minLat) * 111.13);
-      const pxPerKm = usableH / latKm;
-      const rPx = origin.dHorizKm * pxPerKm;
-      const r10Px = 10 * pxPerKm;
-      const r25Px = 25 * pxPerKm;
-
-      parts.push(`
-        <defs>
-          <radialGradient id="signal-heatmap-grad" cx="${originPt.x.toFixed(1)}" cy="${originPt.y.toFixed(1)}" r="${rPx.toFixed(1)}" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stop-color="oklch(0.76 0.17 155 / 0.40)" stop-opacity="0.40" />
-            <stop offset="35%" stop-color="oklch(0.76 0.17 155 / 0.28)" stop-opacity="0.28" />
-            <stop offset="65%" stop-color="oklch(0.75 0.14 205 / 0.20)" stop-opacity="0.20" />
-            <stop offset="85%" stop-color="oklch(0.80 0.16 80 / 0.12)" stop-opacity="0.12" />
-            <stop offset="100%" stop-color="oklch(0.68 0.19 25 / 0.0)" stop-opacity="0.0" />
-          </radialGradient>
-        </defs>
-        <g id="heatmap-layer" class="heatmap-layer" pointer-events="none">
-      `);
-
-      if (vsData && vsData.los_polygon && vsData.diffracted_polygon) {
-        // Render authentic elevation-occluded terrain polygons!
-        const diffPts = vsData.diffracted_polygon.map((pt) => {
-          const p = projectLatLon(pt[0], pt[1], W, H, false);
-          return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
-        }).join(" ");
-
-        const losPts = vsData.los_polygon.map((pt) => {
-          const p = projectLatLon(pt[0], pt[1], W, H, false);
-          return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
-        }).join(" ");
-
-        parts.push(`
-          <!-- Outer Diffracted Terrain Coverage (Cyan) -->
-          <polygon
-            points="${diffPts}"
-            fill="oklch(0.75 0.14 205 / 0.18)"
-            stroke="oklch(0.75 0.14 205 / 0.55)"
-            stroke-width="1.2"
-            stroke-dasharray="4 3"
-          />
-          <!-- Primary Line-of-Sight Terrain Footprint (Emerald) -->
-          <polygon
-            points="${losPts}"
-            fill="oklch(0.76 0.17 155 / 0.32)"
-            stroke="oklch(0.76 0.17 155 / 0.85)"
-            stroke-width="1.5"
-          />
-          <g class="heatmap-range-label">
-            <rect x="${(originPt.x + 8).toFixed(1)}" y="${(originPt.y - 12).toFixed(1)}" width="305" height="15" fill="oklch(0.12 0.015 155 / 0.90)" stroke="oklch(0.76 0.17 155 / 0.60)" stroke-width="0.8" rx="2" />
-            <text x="${(originPt.x + 12).toFixed(1)}" y="${(originPt.y - 1.5).toFixed(1)}" fill="oklch(0.88 0.15 155)" font-family="monospace" font-size="8.5" font-weight="700">VIEWSHED [${escapeHtml(vsDirTag)}]: ${vsData.los_area_sq_km.toFixed(0)} km² LOS | ${vsData.diffracted_area_sq_km.toFixed(0)} km² TOTAL</text>
-          </g>
-        `);
-      } else {
-        // Fallback radial gradient while computing
-        parts.push(`
-          <circle
-            cx="${originPt.x.toFixed(1)}"
-            cy="${originPt.y.toFixed(1)}"
-            r="${rPx.toFixed(1)}"
-            fill="url(#signal-heatmap-grad)"
-          />
-        `);
-      }
-
-      parts.push(`
-          <!-- Concentric Dashed Telemetry Range Rings -->
-          ${origin.dHorizKm >= 10 ? `
-            <circle
-              cx="${originPt.x.toFixed(1)}"
-              cy="${originPt.y.toFixed(1)}"
-              r="${r10Px.toFixed(1)}"
-              fill="none"
-              stroke="oklch(0.76 0.17 155 / 0.60)"
-              stroke-width="1.0"
-              stroke-dasharray="4 3"
-            />
-            <g class="heatmap-range-label">
-              <rect x="${(originPt.x + 8).toFixed(1)}" y="${(originPt.y - r10Px - 8).toFixed(1)}" width="112" height="14" fill="oklch(0.12 0.015 155 / 0.88)" stroke="oklch(0.76 0.17 155 / 0.45)" stroke-width="0.7" rx="1.5" />
-              <text x="${(originPt.x + 12).toFixed(1)}" y="${(originPt.y - r10Px + 2.5).toFixed(1)}" fill="oklch(0.88 0.15 155)" font-family="monospace" font-size="8" font-weight="700">${state.distanceUnit === "mi" ? "6.2 mi" : "10 km"} | &gt;15dB LOS</text>
-            </g>
-          ` : ""}
-          ${origin.dHorizKm > 25 ? `
-            <circle
-              cx="${originPt.x.toFixed(1)}"
-              cy="${originPt.y.toFixed(1)}"
-              r="${r25Px.toFixed(1)}"
-              fill="none"
-              stroke="oklch(0.75 0.14 205 / 0.55)"
-              stroke-width="1.0"
-              stroke-dasharray="4 4"
-            />
-            <g class="heatmap-range-label">
-              <rect x="${(originPt.x + 8).toFixed(1)}" y="${(originPt.y - r25Px - 8).toFixed(1)}" width="124" height="14" fill="oklch(0.12 0.015 155 / 0.88)" stroke="oklch(0.75 0.14 205 / 0.45)" stroke-width="0.7" rx="1.5" />
-              <text x="${(originPt.x + 12).toFixed(1)}" y="${(originPt.y - r25Px + 2.5).toFixed(1)}" fill="oklch(0.85 0.13 205)" font-family="monospace" font-size="8" font-weight="700">${state.distanceUnit === "mi" ? "15.5 mi" : "25 km"} | 6-15dB NLOS</text>
-            </g>
-          ` : ""}
-          <circle
-            cx="${originPt.x.toFixed(1)}"
-            cy="${originPt.y.toFixed(1)}"
-            r="${rPx.toFixed(1)}"
-            fill="none"
-            stroke="oklch(0.80 0.16 80 / 0.65)"
-            stroke-width="1.2"
-            stroke-dasharray="6 4"
-          />
-          <g class="heatmap-range-label">
-            <rect x="${(originPt.x + 8).toFixed(1)}" y="${(originPt.y - rPx - 8).toFixed(1)}" width="170" height="14" fill="oklch(0.12 0.015 155 / 0.88)" stroke="oklch(0.80 0.16 80 / 0.45)" stroke-width="0.7" rx="1.5" />
-            <text x="${(originPt.x + 12).toFixed(1)}" y="${(originPt.y - rPx + 2.5).toFixed(1)}" fill="oklch(0.85 0.14 80)" font-family="monospace" font-size="8" font-weight="700">${formatDist(origin.dHorizKm)} | Radio Horizon (0dB)</text>
-          </g>
-        </g>
-      `);
-    }
-
-    // 8c. Active Network Topographic Coverage Viewshed (TASK-1106)
-    if (state.showActiveCoverage && state.activeNetworkViewshed) {
-      const cv = state.activeNetworkViewshed;
-      const polys = (cv.composite_polygons && cv.composite_polygons.length)
-        ? cv.composite_polygons
-        : (cv.individual_polygons ? Object.values(cv.individual_polygons) : []);
-      polys.forEach((ring) => {
-        if (!ring || !ring.length) return;
-        const pts = ring.map((pt) => {
-          const lon = Math.abs(pt[0]) > Math.abs(pt[1]) ? pt[0] : pt[1];
-          const lat = Math.abs(pt[0]) > Math.abs(pt[1]) ? pt[1] : pt[0];
-          const p = projectLatLon(lat, lon, W, H, false);
-          return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
-        }).join(" ");
-        parts.push(`
-          <polygon
-            points="${pts}"
-            fill="#25d085"
-            fill-opacity="0.18"
-            stroke="#25d085"
-            stroke-width="1.4"
-            class="active-coverage-polygon"
-          />
-        `);
-      });
-    }
-
-    // 8d. What-If Scenario Topographic Viewshed (TASK-1106)
-    if (state.showWhatIfCoverage && state.whatIfViewshed) {
-      const cv = state.whatIfViewshed;
-      const polys = (cv.composite_polygons && cv.composite_polygons.length)
-        ? cv.composite_polygons
-        : (cv.individual_polygons ? Object.values(cv.individual_polygons) : []);
-      polys.forEach((ring) => {
-        if (!ring || !ring.length) return;
-        const pts = ring.map((pt) => {
-          const lon = Math.abs(pt[0]) > Math.abs(pt[1]) ? pt[0] : pt[1];
-          const lat = Math.abs(pt[0]) > Math.abs(pt[1]) ? pt[1] : pt[0];
-          const p = projectLatLon(lat, lon, W, H, false);
-          return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
-        }).join(" ");
-        parts.push(`
-          <polygon
-            points="${pts}"
-            fill="#00e5ff"
-            fill-opacity="0.22"
-            stroke="#00e5ff"
-            stroke-width="1.6"
-            stroke-dasharray="4 4"
-            class="whatif-coverage-polygon"
-          />
-        `);
-      });
-
-      // 8e. Intersite Backhaul Lines between What-If Sites (TASK-1106)
-      if (cv.intersite_backhaul_links && cv.intersite_backhaul_links.length > 0) {
-        const findCoord = (sid) => {
-          const s = state.sites.find((x) => x.site_id === sid);
-          if (s) return { lat: s.lat, lon: s.lon };
-          const p = state.adHocPins.find((x) => x.pin_id === sid || `adhoc_${x.pin_id}` === sid);
-          if (p) return { lat: p.lat, lon: p.lon };
-          const t = state.civicTowers.find((x) => x.site_id === sid);
-          if (t) {
-            const loc = t.location || {};
-            return { lat: loc.lat != null ? loc.lat : t.lat, lon: loc.lon != null ? loc.lon : t.lon };
-          }
-          return null;
-        };
-
-        cv.intersite_backhaul_links.forEach((link) => {
-          const posA = findCoord(link.site_a_id);
-          const posB = findCoord(link.site_b_id);
-          if (posA && posB) {
-            const ptA = projectLatLon(posA.lat, posA.lon, W, H, false);
-            const ptB = projectLatLon(posB.lat, posB.lon, W, H, false);
-            const color = link.has_line_of_sight ? "#25d085" : "#ef4444";
-            const strokeWidth = link.has_line_of_sight ? "2.2" : "1.8";
-            const dash = link.has_line_of_sight ? "none" : "5 3";
-            parts.push(`
-              <line
-                x1="${ptA.x.toFixed(1)}"
-                y1="${ptA.y.toFixed(1)}"
-                x2="${ptB.x.toFixed(1)}"
-                y2="${ptB.y.toFixed(1)}"
-                stroke="${color}"
-                stroke-width="${strokeWidth}"
-                stroke-dasharray="${dash}"
-                class="whatif-backhaul-line"
-              />
-            `);
-          }
-        });
-      }
-    }
-
-    // 9. Graticule Coordinate Ticks Along Edges
-    const latSpan = MAP_BOUNDS.maxLat - MAP_BOUNDS.minLat;
-    const lats = [
-      MAP_BOUNDS.minLat + latSpan * 0.20,
-      MAP_BOUNDS.minLat + latSpan * 0.45,
-      MAP_BOUNDS.minLat + latSpan * 0.70,
-      MAP_BOUNDS.minLat + latSpan * 0.90,
+    const overlay = buildMapOverlaySpec();
+    const ctx = {
+      width: W,
+      height: H,
+      bounds: MAP_BOUNDS,
+      state,
+      statusColors: STATUS_COLORS,
+      project: (lat, lon, clamp = false) => projectLatLon(lat, lon, W, H, clamp),
+      escapeHtml,
+      formatDist,
+      getTowerConfig,
+      resolveTowerFrictionTier,
+      mshNodes: overlay.mshNodes,
+      mcoreNodes: overlay.mcoreNodes,
+      coverageGaps: overlay.coverageGaps,
+      findEntityCoord: overlay.findEntityCoord,
+      formatRouteLegTitle: (leg) => {
+        const dirText = formatBidirectionalHopMargins(leg) || `${leg.link_margin_db >= 0 ? "+" : ""}${leg.link_margin_db.toFixed(1)}dB`;
+        return `Leg ${leg.leg_index}: ${leg.source_site_id} -> ${leg.target_site_id} (${formatDist(leg.distance_km)} | ${dirText})`;
+      },
+    };
+    const homePt = projectLatLon(state.preferences.home_lat, state.preferences.home_lon, W, H, false);
+    const parts = [
+      vm.renderVectorMapBaseLayersSvg(ctx, overlay.heatmapSpec),
+      vm.renderActiveLinkAndCorridorSvg(ctx, homePt),
+      vm.renderRegistrySitesSvg(ctx),
     ];
-    lats.forEach((lat) => {
-      const p = projectLatLon(lat, MAP_BOUNDS.minLon, W, H, false);
-      parts.push(
-        `<line x1="0" y1="${p.y.toFixed(1)}" x2="${W}" y2="${p.y.toFixed(1)}" stroke="oklch(0.20 0.02 155)" stroke-width="0.6" stroke-dasharray="3 3" />` +
-          `<text x="6" y="${(p.y - 3).toFixed(1)}" fill="oklch(0.48 0.02 155)" font-family="monospace" font-size="9">${lat.toFixed(2)}°N</text>`
-      );
-    });
 
-    const lonSpan = MAP_BOUNDS.maxLon - MAP_BOUNDS.minLon;
-    const lons = [
-      MAP_BOUNDS.minLon + lonSpan * 0.20,
-      MAP_BOUNDS.minLon + lonSpan * 0.45,
-      MAP_BOUNDS.minLon + lonSpan * 0.70,
-      MAP_BOUNDS.minLon + lonSpan * 0.90,
-    ];
-    lons.forEach((lon) => {
-      const p = projectLatLon(MAP_BOUNDS.minLat, lon, W, H, false);
-      parts.push(
-        `<line x1="${p.x.toFixed(1)}" y1="0" x2="${p.x.toFixed(1)}" y2="${H}" stroke="oklch(0.20 0.02 155)" stroke-width="0.6" stroke-dasharray="3 3" />` +
-          `<text x="${(p.x + 4).toFixed(1)}" y="${H - 6}" fill="oklch(0.48 0.02 155)" font-family="monospace" font-size="9">${lon.toFixed(2)}°W</text>`
-      );
-    });
-
-    // 10. Reference Towns Layer
-    if (state.layerVisibility.towns) {
-      const townsSource = (state.mapLayers && state.mapLayers.reference_towns) ? Object.values(state.mapLayers.reference_towns) : [
-        { name: "BURLINGTON", lat: 44.4759, lon: -73.2121 },
-        { name: "ESSEX JCT (05452)", lat: 44.4906, lon: -73.1112 },
-        { name: "ESSEX CENTER", lat: 44.5260, lon: -73.0450 },
-        { name: "COLCHESTER", lat: 44.5439, lon: -73.1479 },
-        { name: "WILLISTON", lat: 44.4375, lon: -73.0685 },
-        { name: "RICHMOND", lat: 44.4053, lon: -72.9926 },
-        { name: "UNDERHILL", lat: 44.5275, lon: -72.8950 },
-        { name: "MONTPELIER", lat: 44.2601, lon: -72.5754 },
-        { name: "RUTLAND", lat: 43.6106, lon: -72.9726 },
-        { name: "STOWE", lat: 44.4654, lon: -72.6874 },
-      ];
-
-      townsSource.forEach((t) => {
-        if (
-          t.lat >= MAP_BOUNDS.minLat &&
-          t.lat <= MAP_BOUNDS.maxLat &&
-          t.lon >= MAP_BOUNDS.minLon &&
-          t.lon <= MAP_BOUNDS.maxLon
-        ) {
-          const pt = projectLatLon(t.lat, t.lon, W, H, false);
-          parts.push(`
-            <g class="map-town-node">
-              <circle cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="2" fill="oklch(0.52 0.02 155)" stroke="oklch(0.12 0.01 155)" stroke-width="0.8" />
-              <text x="${(pt.x + 5).toFixed(1)}" y="${(pt.y + 3).toFixed(1)}" fill="oklch(0.52 0.02 155)" font-family="monospace" font-size="8.5" stroke="oklch(0.12 0.015 155)" stroke-width="2" paint-order="stroke fill">${escapeHtml(t.name.toUpperCase())}</text>
-            </g>
-          `);
-        }
-      });
-    }
-
-    // 10b. Meshtastic Heard Live Nodes Layer (TASK-1101)
-    if (state.showMeshtasticNodes || state.layerVisibility.meshtasticNodes) {
-      const mshNodes = (state.telemetryNodes && state.telemetryNodes.length > 0)
-        ? state.telemetryNodes.filter((n) => !n.protocol || n.protocol.toLowerCase().includes("meshtastic"))
-        : ((state.mqttReport && state.mqttReport.heard_nodes) || DEFAULT_MQTT_HEARD_NODES);
-
-      mshNodes.forEach((node) => {
-        const coord = node.coordinate || node;
-        const lat = coord.lat != null ? coord.lat : coord.latitude;
-        const lon = coord.lon != null ? coord.lon : coord.longitude;
-        if (lat >= MAP_BOUNDS.minLat && lat <= MAP_BOUNDS.maxLat && lon >= MAP_BOUNDS.minLon && lon <= MAP_BOUNDS.maxLon) {
-          const pt = projectLatLon(lat, lon, W, H, false);
-          const alias = escapeHtml(node.short_name || node.node_id || "MSH");
-          const nid = escapeHtml(node.node_id || "");
-          parts.push(`
-            <g class="telemetry-node-meshtastic" data-node-id="${nid}" data-protocol="meshtastic" transform="translate(${pt.x.toFixed(1)}, ${pt.y.toFixed(1)})" style="cursor:pointer;">
-              <circle cx="0" cy="0" r="4.8" fill="oklch(0.75 0.16 195)" stroke="#ffffff" stroke-width="1.2" />
-              <circle cx="0" cy="0" r="9.5" fill="none" stroke="oklch(0.75 0.16 195 / 0.7)" stroke-width="1.2" class="pulsing-ring" />
-              <text x="0" y="-10" fill="oklch(0.85 0.14 195)" font-family="monospace" font-size="8.5" font-weight="bold" text-anchor="middle" stroke="oklch(0.12 0.015 155)" stroke-width="2" paint-order="stroke fill">${alias} [MSH]</text>
-              <title>${escapeHtml(node.short_name || nid)} [MSH] — ${escapeHtml(node.long_name || '')}</title>
-            </g>
-          `);
-        }
-      });
-    }
-
-    // 10c. MeshCore / Reticulum Identity Nodes Layer (TASK-1101)
-    if (state.showMeshCoreNodes || state.layerVisibility.meshcoreNodes) {
-      const mcoreNodes = (state.telemetryNodes && state.telemetryNodes.length > 0)
-        ? state.telemetryNodes.filter((n) => n.protocol && n.protocol.toLowerCase().includes("meshcore"))
-        : FALLBACK_REGIONAL_TELEMETRY.filter((n) => n.protocol && n.protocol.toLowerCase().includes("meshcore"));
-
-      mcoreNodes.forEach((node) => {
-        const coord = node.coordinate || node;
-        const lat = coord.lat != null ? coord.lat : coord.latitude;
-        const lon = coord.lon != null ? coord.lon : coord.longitude;
-        if (lat >= MAP_BOUNDS.minLat && lat <= MAP_BOUNDS.maxLat && lon >= MAP_BOUNDS.minLon && lon <= MAP_BOUNDS.maxLon) {
-          const pt = projectLatLon(lat, lon, W, H, false);
-          const alias = escapeHtml(node.short_name || node.name || "MCORE");
-          const nid = escapeHtml(node.node_id || "");
-          parts.push(`
-            <g class="telemetry-node-meshcore" data-node-id="${nid}" data-protocol="meshcore" transform="translate(${pt.x.toFixed(1)}, ${pt.y.toFixed(1)})" style="cursor:pointer;">
-              <polygon points="0,-6.5 6.5,0 0,6.5 -6.5,0" fill="oklch(0.70 0.18 300)" stroke="#ffffff" stroke-width="1.2" />
-              <polygon points="0,-11 11,0 0,11 -11,0" fill="none" stroke="oklch(0.70 0.18 300 / 0.7)" stroke-width="1.2" class="pulsing-ring" />
-              <text x="0" y="-12" fill="oklch(0.85 0.15 300)" font-family="monospace" font-size="8.5" font-weight="bold" text-anchor="middle" stroke="oklch(0.12 0.015 155)" stroke-width="2" paint-order="stroke fill">${alias} [MCORE]</text>
-              <title>${escapeHtml(node.short_name || nid)} [MCORE] — ${escapeHtml(node.long_name || '')}</title>
-            </g>
-          `);
-        }
-      });
-    }
-
-    // 10d. Unobserved Municipal Coverage Gaps Layer (TASK-1052, TASK-1101)
-    if (state.showCoverageGaps || state.layerVisibility.coverageGaps) {
-      const rep = state.mqttReport;
-      const gaps = (rep && (rep.unobserved_gaps || (rep.report && rep.report.unobserved_gaps) || rep.gaps)) || DEFAULT_UNOBSERVED_GAPS;
-      gaps.forEach((gap) => {
-        const coord = gap.coordinate || gap;
-        const lat = coord.lat != null ? coord.lat : coord.latitude;
-        const lon = coord.lon != null ? coord.lon : coord.longitude;
-        if (lat >= MAP_BOUNDS.minLat && lat <= MAP_BOUNDS.maxLat && lon >= MAP_BOUNDS.minLon && lon <= MAP_BOUNDS.maxLon) {
-          const pt = projectLatLon(lat, lon, W, H, false);
-          const name = escapeHtml(gap.town_name || gap.name || "GAP");
-          parts.push(`
-            <g class="mqtt-unobserved-gap">
-              <circle cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="20" fill="oklch(0.75 0.20 50 / 0.22)" stroke="oklch(0.75 0.20 50)" stroke-width="2" stroke-dasharray="4,3" />
-              <circle cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="7" fill="oklch(0.75 0.20 50 / 0.45)" stroke="#fff" stroke-width="1" />
-              <circle cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="3" fill="#ff4d4d" />
-              <text x="${pt.x.toFixed(1)}" y="${(pt.y + 22).toFixed(1)}" fill="#ffb84d" font-family="monospace" font-size="9" font-weight="900" text-anchor="middle" stroke="oklch(0.12 0.015 155)" stroke-width="2.5" paint-order="stroke fill">⚠ ${name} [GAP]</text>
-            </g>
-          `);
-        }
-      });
-    }
-
-    // Close clipped cartographic layer group
-    parts.push(`</g>`);
-
-    // 11. Home Node Projected Position
-    const homePt = projectLatLon(
-      state.preferences.home_lat,
-      state.preferences.home_lon,
-      W,
-      H,
-      false
-    );
-
-    // 12. Active Point-to-Point RF Link Ray (Home -> Selected Site OR Backhaul Node A -> Node B)
-    if (state.linkMode === "backhaul") {
-      const nodeA = state.sites.find((s) => s.site_id === state.backhaulNodeAId);
-      const nodeB = state.sites.find((s) => s.site_id === state.backhaulNodeBId);
-      if (nodeA && nodeB) {
-        const ptA = projectLatLon(nodeA.lat, nodeA.lon, W, H, false);
-        const ptB = projectLatLon(nodeB.lat, nodeB.lon, W, H, false);
-        const isClear =
-          state.currentLink &&
-          state.currentLink.fresnel_analysis &&
-          state.currentLink.fresnel_analysis.has_line_of_sight;
-        const rayStroke = isClear ? "oklch(0.78 0.18 155)" : "oklch(0.78 0.16 80)";
-        const midX = (ptA.x + ptB.x) / 2;
-        const midY = (ptA.y + ptB.y) / 2;
-        const distVal = state.currentLink && state.currentLink.link_budget ? formatDist(state.currentLink.link_budget.distance_km) : "";
-        const distLabel =
-          state.currentLink && state.currentLink.link_budget
-            ? `BACKHAUL: ${distVal} | ${state.currentLink.link_budget.link_margin_db >= 0 ? "+" : ""}${state.currentLink.link_budget.link_margin_db.toFixed(1)}dB`
-            : `${nodeA.site_id} <───> ${nodeB.site_id}`;
-
-        parts.push(`
-          <line
-            x1="${ptA.x.toFixed(1)}"
-            y1="${ptA.y.toFixed(1)}"
-            x2="${ptB.x.toFixed(1)}"
-            y2="${ptB.y.toFixed(1)}"
-            stroke="${rayStroke}"
-            stroke-width="2.6"
-            stroke-dasharray="${isClear ? "none" : "6 4"}"
-          />
-          <rect
-            x="${(midX - 75).toFixed(1)}"
-            y="${(midY - 18).toFixed(1)}"
-            width="150"
-            height="16"
-            fill="oklch(0.14 0.02 155 / 0.94)"
-            stroke="${rayStroke}"
-            stroke-width="1.0"
-          />
-          <text
-            x="${midX.toFixed(1)}"
-            y="${(midY - 6).toFixed(1)}"
-            text-anchor="middle"
-            fill="${rayStroke}"
-            font-family="monospace"
-            font-size="9.5"
-            font-weight="700"
-          >${escapeHtml(distLabel)}</text>
-        `);
-
-        if (state.currentRoute && state.currentRoute.route_found && state.currentRoute.legs && state.currentRoute.legs.length > 1) {
-          state.currentRoute.legs.forEach((leg) => {
-            const legSrc = state.sites.find((s) => s.site_id === leg.source_site_id);
-            const legDst = state.sites.find((s) => s.site_id === leg.target_site_id);
-            if (legSrc && legDst) {
-              const pSrc = projectLatLon(legSrc.lat, legSrc.lon, W, H, false);
-              const pDst = projectLatLon(legDst.lat, legDst.lon, W, H, false);
-              const legBidir = formatBidirectionalHopMargins(leg);
-              const legMeta = getReachabilityMeta(leg.reachability_state);
-              const legTitle = `${leg.source_site_id} -> ${leg.target_site_id}: ${legBidir || formatSignedDb(leg.link_margin_db)}${legMeta ? ` [${legMeta.label}]` : ""}`;
-              parts.push(`
-                <line
-                  x1="${pSrc.x.toFixed(1)}"
-                  y1="${pSrc.y.toFixed(1)}"
-                  x2="${pDst.x.toFixed(1)}"
-                  y2="${pDst.y.toFixed(1)}"
-                  stroke="oklch(0.78 0.18 215)"
-                  stroke-width="2.2"
-                  stroke-dasharray="5 3"
-                ><title>${escapeHtml(legTitle)}</title></line>
-              `);
-            }
-          });
-        }
-      }
-    } else {
-      const selectedSite = state.sites.find((s) => s.site_id === state.selectedSiteId);
-      if (selectedSite) {
-        const targetPt = projectLatLon(selectedSite.lat, selectedSite.lon, W, H, false);
-        const isClear =
-          state.currentLink &&
-          state.currentLink.fresnel_analysis &&
-          state.currentLink.fresnel_analysis.has_line_of_sight;
-        const rayStroke = isClear ? "oklch(0.78 0.18 155)" : "oklch(0.78 0.16 80)";
-        const midX = (homePt.x + targetPt.x) / 2;
-        const midY = (homePt.y + targetPt.y) / 2;
-        const distVal = state.currentLink && state.currentLink.link_budget ? formatDist(state.currentLink.link_budget.distance_km) : "";
-        const distLabel =
-          state.currentLink && state.currentLink.link_budget
-            ? `${distVal} | ${state.currentLink.link_budget.link_margin_db >= 0 ? "+" : ""}${state.currentLink.link_budget.link_margin_db.toFixed(1)}dB`
-            : selectedSite.site_id;
-
-        parts.push(`
-          <line
-            x1="${homePt.x.toFixed(1)}"
-            y1="${homePt.y.toFixed(1)}"
-            x2="${targetPt.x.toFixed(1)}"
-            y2="${targetPt.y.toFixed(1)}"
-            stroke="${rayStroke}"
-            stroke-width="2.4"
-            stroke-dasharray="${isClear ? "none" : "6 4"}"
-          />
-          <rect
-            x="${(midX - 52).toFixed(1)}"
-            y="${(midY - 18).toFixed(1)}"
-            width="104"
-            height="15"
-            fill="oklch(0.14 0.02 155 / 0.92)"
-            stroke="${rayStroke}"
-            stroke-width="0.9"
-          />
-          <text
-            x="${midX.toFixed(1)}"
-            y="${(midY - 7).toFixed(1)}"
-            text-anchor="middle"
-            fill="${rayStroke}"
-            font-family="monospace"
-            font-size="9.5"
-            font-weight="700"
-          >${escapeHtml(distLabel)}</text>
-        `);
-      }
-    }
-
-    // 12b. Multi-Hop Trunk Corridor Polyline on Vector Map (TASK-1111)
-    if (state.corridorResult && state.corridorResult.hops && state.corridorResult.hops.length > 0) {
-      state.corridorResult.hops.forEach((hop) => {
-        const orig = state.sites.find((s) => s.site_id === hop.origin_site_id);
-        const targ = state.sites.find((s) => s.site_id === hop.target_site_id);
-        if (orig && targ) {
-          const p1 = projectLatLon(orig.lat, orig.lon, W, H, false);
-          const p2 = projectLatLon(targ.lat, targ.lon, W, H, false);
-          const strokeCol = hop.has_line_of_sight ? "oklch(0.78 0.18 155)" : "oklch(0.65 0.22 25)";
-          parts.push(`
-            <line
-              x1="${p1.x.toFixed(1)}"
-              y1="${p1.y.toFixed(1)}"
-              x2="${p2.x.toFixed(1)}"
-              y2="${p2.y.toFixed(1)}"
-              stroke="${strokeCol}"
-              stroke-width="3.2"
-              stroke-dasharray="${hop.has_line_of_sight ? "none" : "6 4"}"
-            />
-          `);
-        }
-      });
-    } else if (state.corridorSiteIds && state.corridorSiteIds.length >= 2) {
-      for (let i = 0; i < state.corridorSiteIds.length - 1; i++) {
-        const orig = state.sites.find((s) => s.site_id === state.corridorSiteIds[i]);
-        const targ = state.sites.find((s) => s.site_id === state.corridorSiteIds[i + 1]);
-        if (orig && targ) {
-          const p1 = projectLatLon(orig.lat, orig.lon, W, H, false);
-          const p2 = projectLatLon(targ.lat, targ.lon, W, H, false);
-          parts.push(`
-            <line
-              x1="${p1.x.toFixed(1)}"
-              y1="${p1.y.toFixed(1)}"
-              x2="${p2.x.toFixed(1)}"
-              y2="${p2.y.toFixed(1)}"
-              stroke="oklch(0.78 0.18 215)"
-              stroke-width="2.5"
-              stroke-dasharray="4 4"
-            />
-          `);
-        }
-      }
-    }
-
-    // 13. Plot candidate / active sites inside visible viewport (TASK-1060)
-    if (state.layerVisibility.towers !== false) {
-      state.sites.forEach((site) => {
-        if (
-          site.lat < MAP_BOUNDS.minLat ||
-          site.lat > MAP_BOUNDS.maxLat ||
-          site.lon < MAP_BOUNDS.minLon ||
-          site.lon > MAP_BOUNDS.maxLon
-        ) {
-          return;
-        }
-        const isDismantled = site.status === "dismantled";
-        const pt = projectLatLon(site.lat, site.lon, W, H, false);
-        const color = isDismantled ? "oklch(0.50 0.04 30)" : (STATUS_COLORS[site.status] || STATUS_COLORS.candidate);
-        const isNodeA = (!isDismantled) && state.linkMode === "backhaul" && site.site_id === state.backhaulNodeAId;
-        const isNodeB = (!isDismantled) && state.linkMode === "backhaul" && site.site_id === state.backhaulNodeBId;
-        const isSelected = (!isDismantled) && (state.linkMode === "backhaul" ? (isNodeA || isNodeB) : site.site_id === state.selectedSiteId);
-        const radius = isSelected ? 7.5 : site.status === "active_on_air" ? 6.2 : isDismantled ? 4.2 : 4.8;
-
-        if (isNodeA) {
-          parts.push(
-            `<circle cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="13" fill="none" stroke="oklch(0.76 0.17 155)" stroke-width="1.8" stroke-dasharray="3 2" />
-             <text x="${(pt.x + 8).toFixed(1)}" y="${(pt.y - 7).toFixed(1)}" fill="oklch(0.76 0.17 155)" font-family="monospace" font-size="8.5" font-weight="700">[NODE A]</text>`
-          );
-        } else if (isNodeB) {
-          parts.push(
-            `<circle cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="13" fill="none" stroke="oklch(0.76 0.13 205)" stroke-width="1.8" stroke-dasharray="3 2" />
-             <text x="${(pt.x + 8).toFixed(1)}" y="${(pt.y - 7).toFixed(1)}" fill="oklch(0.76 0.13 205)" font-family="monospace" font-size="8.5" font-weight="700">[NODE B]</text>`
-          );
-        } else if (isSelected) {
-          parts.push(
-            `<circle cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="12" fill="none" stroke="oklch(0.86 0.17 155)" stroke-width="1.5" stroke-dasharray="3 2" />`
-          );
-        }
-
-        parts.push(`
-          <g class="map-site-node ${isDismantled ? "site-dismantled" : ""}" data-site-id="${escapeHtml(site.site_id)}" style="${isDismantled ? "cursor:not-allowed; opacity:0.55;" : "cursor:pointer;"}">
-            <circle
-              cx="${pt.x.toFixed(1)}"
-              cy="${pt.y.toFixed(1)}"
-              r="${radius}"
-              fill="${color}"
-              stroke="${isDismantled ? "oklch(0.35 0.02 30)" : "oklch(0.12 0.01 155)"}"
-              stroke-width="${isDismantled ? "1.0" : "1.4"}"
-            >
-              <title>${escapeHtml(site.site_id)} — ${escapeHtml(site.name)} (${site.elevation_m}m ASL | ${isDismantled ? "[DISMANTLED]" : escapeHtml(site.status)})</title>
-            </circle>
-            ${
-              (!isDismantled) && (isSelected || site.status === "active_on_air" || site.elevation_m >= 600)
-                ? `<text x="${(pt.x + 8).toFixed(1)}" y="${(pt.y + 3).toFixed(1)}" fill="oklch(0.90 0.02 155)" font-family="monospace" font-size="9.5" font-weight="700">${escapeHtml(site.site_id)}</text>`
-                : ""
-            }
-          </g>
-        `);
-      });
-    }
-
-    // 13b. Plot Infrastructure & Civic High-Site Towers (TASK-1095, TASK-007)
     let hasVisibleCivic = false;
     const visibleTowers = [];
-
     if (state.civicTowers && state.civicTowers.length) {
       state.civicTowers.forEach((tower) => {
         const loc = tower.location || {};
         const lat = loc.lat != null ? loc.lat : (tower.lat != null ? tower.lat : 0);
         const lon = loc.lon != null ? loc.lon : (tower.lon != null ? tower.lon : 0);
-        if (
-          lat < MAP_BOUNDS.minLat ||
-          lat > MAP_BOUNDS.maxLat ||
-          lon < MAP_BOUNDS.minLon ||
-          lon > MAP_BOUNDS.maxLon
-        ) {
-          return;
-        }
+        if (lat < MAP_BOUNDS.minLat || lat > MAP_BOUNDS.maxLat || lon < MAP_BOUNDS.minLon || lon > MAP_BOUNDS.maxLon) return;
         visibleTowers.push({ tower, lat, lon, loc });
-
         const ds = (tower.source_dataset || "").toLowerCase();
         const sid = (tower.site_id || "").toUpperCase();
         const notes = (tower.notes || "").toLowerCase();
-        if (ds === "civic" || sid.startsWith("CIVIC-") || notes.includes("civic")) {
-          hasVisibleCivic = true;
-        }
+        if (ds === "civic" || sid.startsWith("CIVIC-") || notes.includes("civic")) hasVisibleCivic = true;
       });
     }
-
-    // Update ODbL Attribution Chip visibility (TASK-007)
     const odblChip = qs("#odbl-attribution-chip");
-    if (odblChip) {
-      odblChip.style.display = hasVisibleCivic ? "block" : "none";
-    }
+    if (odblChip) odblChip.style.display = hasVisibleCivic ? "block" : "none";
 
-    // High-Density Screen-Space Grid Clustering (~40px grid cell) when visible > 1,000
     if (visibleTowers.length > 1000) {
-      const cellSize = 40;
-      const grid = new Map();
-
-      visibleTowers.forEach((item) => {
-        const pt = projectLatLon(item.lat, item.lon, W, H, false);
-        const cellX = Math.floor(pt.x / cellSize);
-        const cellY = Math.floor(pt.y / cellSize);
-        const key = `${cellX}:${cellY}`;
-        let cell = grid.get(key);
-        if (!cell) {
-          cell = {
-            xSum: 0,
-            ySum: 0,
-            count: 0,
-            minLat: item.lat,
-            maxLat: item.lat,
-            minLon: item.lon,
-            maxLon: item.lon,
-            items: [],
-          };
-          grid.set(key, cell);
-        }
-        cell.xSum += pt.x;
-        cell.ySum += pt.y;
-        cell.count += 1;
-        cell.items.push({ item, pt });
-        if (item.lat < cell.minLat) cell.minLat = item.lat;
-        if (item.lat > cell.maxLat) cell.maxLat = item.lat;
-        if (item.lon < cell.minLon) cell.minLon = item.lon;
-        if (item.lon > cell.maxLon) cell.maxLon = item.lon;
-      });
-
-      // Total cluster and point counts sum exactly to visible tower count
-      grid.forEach((cell) => {
+      vm.buildTowerScreenGrid(ctx, visibleTowers, 40).forEach((cell) => {
         if (cell.count === 1) {
           const entry = cell.items[0];
-          const tower = entry.item.tower;
-          const loc = entry.item.loc;
-          const pt = entry.pt;
-          const cfg = getTowerConfig(tower.site_type);
-          const tier = resolveTowerFrictionTier(tower);
-          const elev = loc.elevation_m != null ? loc.elevation_m : (tower.elevation_m || 0);
-          const mast = tower.mast_height_m != null ? tower.mast_height_m : 10;
-
-          parts.push(`
-            <g class="tower-marker" data-tower-id="${escapeHtml(tower.site_id)}" transform="translate(${pt.x.toFixed(1)}, ${pt.y.toFixed(1)})" style="cursor:pointer;">
-              <circle cx="0" cy="0" r="5.5" fill="${cfg.color}" stroke="oklch(0.12 0.015 155)" stroke-width="1.2" opacity="0.95" />
-              <polygon points="0,-8 2.5,-3.5 -2.5,-3.5" fill="${cfg.color}" />
-              <text x="7" y="3" fill="${cfg.color}" font-family="monospace" font-size="8" font-weight="700" stroke="oklch(0.12 0.015 155)" stroke-width="2" paint-order="stroke fill">${escapeHtml(cfg.label)}</text>
-              <title>${escapeHtml(tower.name)} — ${escapeHtml(cfg.label)} ${escapeHtml(cfg.name)} (${Math.round(elev)}m ASL + ${Math.round(mast)}m AGL | Tier ${tier})</title>
-            </g>
-          `);
+          parts.push(vm.renderSingleTowerMarkerSvg(entry.pt, entry.item.tower, entry.item.loc, ctx));
         } else {
           const cx = cell.xSum / cell.count;
           const cy = cell.ySum / cell.count;
           const r = Math.min(26, Math.max(14, 11 + Math.log2(cell.count) * 2));
           const countBadge = cell.count > 9999 ? `${(cell.count / 1000).toFixed(1)}k` : String(cell.count);
-
-          parts.push(`
-            <g class="tower-cluster-marker" data-cluster-count="${cell.count}" data-min-lat="${cell.minLat}" data-max-lat="${cell.maxLat}" data-min-lon="${cell.minLon}" data-max-lon="${cell.maxLon}" transform="translate(${cx.toFixed(1)}, ${cy.toFixed(1)})" style="cursor:pointer;">
-              <circle cx="0" cy="0" r="${r + 4}" fill="oklch(0.76 0.15 190 / 0.18)" stroke="oklch(0.76 0.15 190 / 0.35)" stroke-width="1" />
-              <circle cx="0" cy="0" r="${r}" fill="oklch(0.18 0.04 190 / 0.92)" stroke="oklch(0.76 0.15 190)" stroke-width="1.8" />
-              <text x="0" y="3.5" text-anchor="middle" fill="oklch(0.95 0.05 190)" font-family="monospace" font-size="${cell.count > 999 ? '9' : '10.5'}" font-weight="700">${countBadge}</text>
-              <title>Cluster: ${cell.count} high-sites. Click to zoom in.</title>
-            </g>
-          `);
+          parts.push(
+            `<g class="tower-cluster-marker" data-cluster-count="${cell.count}" data-min-lat="${cell.minLat}" data-max-lat="${cell.maxLat}" data-min-lon="${cell.minLon}" data-max-lon="${cell.maxLon}" transform="translate(${cx.toFixed(1)}, ${cy.toFixed(1)})" style="cursor:pointer;">` +
+            `<circle cx="0" cy="0" r="${r + 4}" fill="oklch(0.76 0.15 190 / 0.18)" stroke="oklch(0.76 0.15 190 / 0.35)" stroke-width="1" />` +
+            `<circle cx="0" cy="0" r="${r}" fill="oklch(0.18 0.04 190 / 0.92)" stroke="oklch(0.76 0.15 190)" stroke-width="1.8" />` +
+            `<text x="0" y="3.5" text-anchor="middle" fill="oklch(0.95 0.05 190)" font-family="monospace" font-size="${cell.count > 999 ? "9" : "10.5"}" font-weight="700">${countBadge}</text>` +
+            `<title>Cluster: ${cell.count} high-sites. Click to zoom in.</title></g>`
+          );
         }
       });
     } else {
       visibleTowers.forEach((entry) => {
-        const tower = entry.tower;
-        const loc = entry.loc;
         const pt = projectLatLon(entry.lat, entry.lon, W, H, false);
-        const cfg = getTowerConfig(tower.site_type);
-        const tier = resolveTowerFrictionTier(tower);
-        const elev = loc.elevation_m != null ? loc.elevation_m : (tower.elevation_m || 0);
-        const mast = tower.mast_height_m != null ? tower.mast_height_m : 10;
-
-        parts.push(`
-          <g class="tower-marker" data-tower-id="${escapeHtml(tower.site_id)}" transform="translate(${pt.x.toFixed(1)}, ${pt.y.toFixed(1)})" style="cursor:pointer;">
-            <circle cx="0" cy="0" r="5.5" fill="${cfg.color}" stroke="oklch(0.12 0.015 155)" stroke-width="1.2" opacity="0.95" />
-            <polygon points="0,-8 2.5,-3.5 -2.5,-3.5" fill="${cfg.color}" />
-            <text x="7" y="3" fill="${cfg.color}" font-family="monospace" font-size="8" font-weight="700" stroke="oklch(0.12 0.015 155)" stroke-width="2" paint-order="stroke fill">${escapeHtml(cfg.label)}</text>
-            <title>${escapeHtml(tower.name)} — ${escapeHtml(cfg.label)} ${escapeHtml(cfg.name)} (${Math.round(elev)}m ASL + ${Math.round(mast)}m AGL | Tier ${tier})</title>
-          </g>
-        `);
+        parts.push(vm.renderSingleTowerMarkerSvg(pt, entry.tower, entry.loc, ctx));
       });
     }
 
-    // 13c. Plot Ad-Hoc Tactical Pins (TASK-1106)
-    if (state.adHocPins && state.adHocPins.length) {
-      state.adHocPins.forEach((pin) => {
-        if (
-          pin.lat < MAP_BOUNDS.minLat ||
-          pin.lat > MAP_BOUNDS.maxLat ||
-          pin.lon < MAP_BOUNDS.minLon ||
-          pin.lon > MAP_BOUNDS.maxLon
-        ) {
-          return;
-        }
-        const pt = projectLatLon(pin.lat, pin.lon, W, H, false);
-        const pinName = pin.name || "Tactical Pin";
-        const textWidth = Math.min(180, Math.max(70, pinName.length * 6.5 + 24));
-        parts.push(`
-          <g class="adhoc-pin-marker" data-pin-id="${escapeHtml(pin.pin_id)}" transform="translate(${pt.x.toFixed(1)}, ${pt.y.toFixed(1)})" style="cursor: pointer;">
-            <!-- Flagpole icon -->
-            <line x1="0" y1="0" x2="0" y2="-20" stroke="#00e5ff" stroke-width="2" />
-            <polygon points="0,-20 12,-15 0,-10" fill="#00e5ff" stroke="oklch(0.12 0.015 155)" stroke-width="0.8" />
-            <circle cx="0" cy="0" r="3.5" fill="#00e5ff" stroke="oklch(0.12 0.015 155)" stroke-width="1.2" />
-            <!-- Tactical Label -->
-            <rect x="10" y="-22" width="${textWidth}" height="16" fill="oklch(0.12 0.015 155 / 0.90)" stroke="#00e5ff" stroke-width="0.9" rx="2" />
-            <text x="14" y="-10" fill="#00e5ff" font-family="monospace" font-size="9" font-weight="700">📍 ${escapeHtml(pinName)}</text>
-            <title>📍 ${escapeHtml(pinName)} (${pin.lat.toFixed(4)}°N, ${Math.abs(pin.lon).toFixed(4)}°W | ${Math.round(pin.elevation_m || 0)}m ASL + ${Math.round(pin.mast_height_m || 10)}m AGL)</title>
-          </g>
-        `);
-      });
-    }
-
-    // 14. Plot Home Node Emerald Crosshair
-    const isHomeInBounds = (
-      homePt.x >= 0 && homePt.x <= W &&
-      homePt.y >= 0 && homePt.y <= H
-    );
-    if (isHomeInBounds) {
-      parts.push(`
-        <g class="map-home-node" transform="translate(${homePt.x.toFixed(1)}, ${homePt.y.toFixed(1)})">
-          <circle cx="0" cy="0" r="10" fill="oklch(0.76 0.17 155 / 0.20)" stroke="oklch(0.76 0.17 155)" stroke-width="1.5" />
-          <line x1="-14" y1="0" x2="14" y2="0" stroke="oklch(0.76 0.17 155)" stroke-width="1.5" />
-          <line x1="0" y1="-14" x2="0" y2="14" stroke="oklch(0.76 0.17 155)" stroke-width="1.5" />
-          <circle cx="0" cy="0" r="3.5" fill="oklch(0.95 0.05 155)" />
-          <text x="12" y="-8" fill="oklch(0.84 0.17 155)" font-family="monospace" font-size="10" font-weight="700">
-            HOME [${escapeHtml(state.maidenhead)}]
-          </text>
-        </g>
-      `);
-    } else {
-      const edgeX = Math.max(18, Math.min(W - 18, homePt.x));
-      const edgeY = Math.max(18, Math.min(H - 18, homePt.y));
-      parts.push(`
-        <g class="map-home-node-offscreen" transform="translate(${edgeX.toFixed(1)}, ${edgeY.toFixed(1)})">
-          <circle cx="0" cy="0" r="7" fill="oklch(0.76 0.17 155 / 0.25)" stroke="oklch(0.76 0.17 155)" stroke-width="1.2" stroke-dasharray="2 2" />
-          <text x="${edgeX > W - 120 ? -8 : 8}" y="3" text-anchor="${edgeX > W - 120 ? "end" : "start"}" fill="oklch(0.76 0.17 155)" font-family="monospace" font-size="8.5" font-weight="700">
-            HOME (${escapeHtml(state.maidenhead)}) ↗
-          </text>
-        </g>
-      `);
-    }
-
-    // 15. Dynamic Real-World Scale Bar (Bottom-Left Corner)
-    const midLat = (MAP_BOUNDS.minLat + MAP_BOUNDS.maxLat) / 2;
-    const currentLonSpan = Math.abs(MAP_BOUNDS.maxLon - MAP_BOUNDS.minLon);
-    const usableW = W - 42 * 2;
-    const kmPerDegLon = 111.32 * Math.cos((midLat * Math.PI) / 180);
-    const totalKmSpan = currentLonSpan * kmPerDegLon;
-    const kmPerPx = totalKmSpan / usableW;
-    const isMiles = state.distanceUnit === "mi";
-    const distPerPx = isMiles ? kmPerPx * 0.621371 : kmPerPx;
-    const targetRawDist = 90 * distPerPx;
-
-    const niceSteps = isMiles
-      ? [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 20, 25, 50, 100, 150]
-      : [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 25, 50, 100, 200];
-    let niceDist = niceSteps[0];
-    let minDiff = Math.abs(niceSteps[0] - targetRawDist);
-    for (let i = 1; i < niceSteps.length; i++) {
-      const diff = Math.abs(niceSteps[i] - targetRawDist);
-      if (diff < minDiff) {
-        minDiff = diff;
-        niceDist = niceSteps[i];
-      }
-    }
-    const scaleBarPx = Math.max(30, Math.min(220, niceDist / distPerPx));
-    const scaleLabel = `${niceDist} ${isMiles ? "mi" : "km"}`;
-    const scaleX = 42;
-    const scaleY = H - 24;
-
-    parts.push(`
-      <g class="map-scale-bar" transform="translate(${scaleX}, ${scaleY})">
-        <rect x="-6" y="-18" width="${(scaleBarPx + 12).toFixed(1)}" height="24" fill="oklch(0.12 0.015 155 / 0.88)" stroke="oklch(0.26 0.03 155)" stroke-width="0.8" />
-        <line x1="0" y1="-4" x2="0" y2="4" stroke="oklch(0.76 0.17 155)" stroke-width="1.4" />
-        <line x1="0" y1="0" x2="${scaleBarPx.toFixed(1)}" y2="0" stroke="oklch(0.76 0.17 155)" stroke-width="1.4" />
-        <line x1="${scaleBarPx.toFixed(1)}" y1="-4" x2="${scaleBarPx.toFixed(1)}" y2="4" stroke="oklch(0.76 0.17 155)" stroke-width="1.4" />
-        <line x1="${(scaleBarPx / 2).toFixed(1)}" y1="-2" x2="${(scaleBarPx / 2).toFixed(1)}" y2="2" stroke="oklch(0.76 0.17 155)" stroke-width="0.8" />
-        <text x="${(scaleBarPx / 2).toFixed(1)}" y="-6" text-anchor="middle" fill="oklch(0.85 0.15 155)" font-family="monospace" font-size="9" font-weight="700">|───── ${scaleLabel} ─────|</text>
-      </g>
-    `);
+    parts.push(vm.renderAdHocPinsHomeAndScaleSvg(ctx, homePt));
 
     svg.innerHTML = parts.join("\n");
 
@@ -3868,181 +2590,22 @@
   // VECTOR MAP PAN & WHEEL ZOOM INTERACTION ENGINE
   // ==========================================================================
   function initVectorMapInteractions() {
-    const svg = qs("#vector-map-svg");
-    if (!svg) return;
-
-    let isDragging = false;
-    let dragStartX = 0;
-    let dragStartY = 0;
-    let dragDistance = 0;
-
-    svg.style.cursor = "grab";
-
-    svg.addEventListener("mousedown", (e) => {
-      if (e.button !== 0) return;
-
-      const rect = svg.getBoundingClientRect();
-      if (rect.width && rect.height) {
-        const clickSvgX = (e.clientX - rect.left) * (900 / rect.width);
-        const clickSvgY = (e.clientY - rect.top) * (440 / rect.height);
-        if (clickSvgX >= 770 && clickSvgX <= 885 && clickSvgY >= 275 && clickSvgY <= 425) {
-          handleEmbeddedMinimapClick(clickSvgX, clickSvgY);
-          return;
-        }
-      }
-
-      isDragging = true;
-      hasDragged = false;
-      dragDistance = 0;
-      dragStartX = e.clientX;
-      dragStartY = e.clientY;
-      svg.style.cursor = "grabbing";
-    });
-
-    window.addEventListener("mousemove", (e) => {
-      if (!isDragging) return;
-      const dxClient = e.clientX - dragStartX;
-      const dyClient = e.clientY - dragStartY;
-      dragDistance += Math.hypot(dxClient, dyClient);
-      if (dragDistance > 4) {
-        hasDragged = true;
-      }
-      dragStartX = e.clientX;
-      dragStartY = e.clientY;
-
-      const rect = svg.getBoundingClientRect();
-      if (!rect.width || !rect.height) return;
-
-      const scaleX = 900 / rect.width;
-      const scaleY = 440 / rect.height;
-
-      const dxSvg = dxClient * scaleX;
-      const dySvg = dyClient * scaleY;
-
-      const usableW = 900 - 42 * 2;
-      const usableH = 440 - 28 * 2;
-      const lonSpan = MAP_BOUNDS.maxLon - MAP_BOUNDS.minLon;
-      const latSpan = MAP_BOUNDS.maxLat - MAP_BOUNDS.minLat;
-
-      const dLon = (dxSvg / usableW) * lonSpan;
-      const dLat = (dySvg / usableH) * latSpan;
-
-      MAP_BOUNDS.minLon -= dLon;
-      MAP_BOUNDS.maxLon -= dLon;
-      MAP_BOUNDS.minLat += dLat;
-      MAP_BOUNDS.maxLat += dLat;
-
-      renderVectorMap();
-      scheduleViewportReload(MAP_BOUNDS);
-    });
-
-    window.addEventListener("mouseup", (e) => {
-      if (isDragging) {
-        isDragging = false;
-        svg.style.cursor = "grab";
-        if (hasDragged) {
-          setTimeout(() => {
-            hasDragged = false;
-          }, 60);
-        }
-      }
-    });
-
-    const cursorPill = qs("#map-cursor-pill");
-    svg.addEventListener("mousemove", (e) => {
-      if (!cursorPill) return;
-      const rect = svg.getBoundingClientRect();
-      const svgX = (e.clientX - rect.left) * (900 / rect.width);
-      const svgY = (e.clientY - rect.top) * (440 / rect.height);
-      const usableW = 900 - 42 * 2;
-      const usableH = 440 - 28 * 2;
-      const xFrac = (svgX - 42) / usableW;
-      const yFrac = (svgY - 28) / usableH;
-      const currentLatSpan = MAP_BOUNDS.maxLat - MAP_BOUNDS.minLat;
-      const currentLonSpan = MAP_BOUNDS.maxLon - MAP_BOUNDS.minLon;
-      const mouseLon = MAP_BOUNDS.minLon + xFrac * currentLonSpan;
-      const mouseLat = MAP_BOUNDS.maxLat - yFrac * currentLatSpan;
-
-      if (mouseLat >= -90 && mouseLat <= 90 && mouseLon >= -180 && mouseLon <= 180) {
-        cursorPill.style.opacity = "1";
-        const l1 = String.fromCharCode(65 + Math.floor((mouseLon + 180) / 20));
-        const l2 = String.fromCharCode(65 + Math.floor((mouseLat + 90) / 10));
-        const d1 = Math.floor(((mouseLon + 180) % 20) / 2);
-        const d2 = Math.floor(((mouseLat + 90) % 10) / 1);
-        const subLon = ((mouseLon + 180) % 2) * 60;
-        const subLat = ((mouseLat + 90) % 1) * 60;
-        const l3 = String.fromCharCode(97 + Math.floor(subLon / 5));
-        const l4 = String.fromCharCode(97 + Math.floor(subLat / 2.5));
-        const grid = `${l1}${l2}${d1}${d2}${l3}${l4}`;
-        cursorPill.textContent = `CURSOR: ${mouseLat.toFixed(4)}°N, ${Math.abs(mouseLon).toFixed(4)}°W | ${grid}`;
-      }
-    });
-
-    svg.addEventListener("mouseleave", () => {
-      if (cursorPill) {
-        cursorPill.textContent = "CURSOR: --";
-        cursorPill.style.opacity = "0.5";
-      }
-    });
-
-    svg.addEventListener("click", (e) => {
-      if (hasDragged) return;
-      if (!state.isDropPinMode) return;
-      e.stopPropagation();
-      e.preventDefault();
-      const rect = svg.getBoundingClientRect();
-      if (!rect.width || !rect.height) return;
-      const svgX = (e.clientX - rect.left) * (900 / rect.width);
-      const svgY = (e.clientY - rect.top) * (440 / rect.height);
-      const { lat, lon } = unprojectSvgXy(svgX, svgY, 900, 440);
-      handleMapDropPinClick(lat, lon);
-    });
-
-    svg.addEventListener("dblclick", (e) => {
-      const rect = svg.getBoundingClientRect();
-      if (!rect.width || !rect.height) return;
-      const svgX = (e.clientX - rect.left) * (900 / rect.width);
-      const svgY = (e.clientY - rect.top) * (440 / rect.height);
-      const { lat, lon } = unprojectSvgXy(svgX, svgY, 900, 440);
-      openCustomSiteModal(lat, lon);
-    });
-
-    svg.addEventListener(
-      "wheel",
-      (e) => {
-        e.preventDefault();
-        const rect = svg.getBoundingClientRect();
-        if (!rect.width || !rect.height) return;
-
-        const zoomFactor = e.deltaY < 0 ? 0.85 : 1.18;
-        const currentLatSpan = MAP_BOUNDS.maxLat - MAP_BOUNDS.minLat;
-        const currentLonSpan = MAP_BOUNDS.maxLon - MAP_BOUNDS.minLon;
-
-        // Limit zoom extents while maintaining conformal aspect ratio
-        const newLatSpan = Math.max(0.015, Math.min(8.0, currentLatSpan * zoomFactor));
-        const newLonSpan = currentLonSpan * (newLatSpan / currentLatSpan);
-
-        const svgX = (e.clientX - rect.left) * (900 / rect.width);
-        const svgY = (e.clientY - rect.top) * (440 / rect.height);
-
-        const usableW = 900 - 42 * 2;
-        const usableH = 440 - 28 * 2;
-        const xFrac = Math.max(0, Math.min(1, (svgX - 42) / usableW));
-        const yFrac = Math.max(0, Math.min(1, (svgY - 28) / usableH));
-
-        const mouseLon = MAP_BOUNDS.minLon + xFrac * currentLonSpan;
-        const mouseLat = MAP_BOUNDS.maxLat - yFrac * currentLatSpan;
-
-        MAP_BOUNDS.minLon = mouseLon - xFrac * newLonSpan;
-        MAP_BOUNDS.maxLon = MAP_BOUNDS.minLon + newLonSpan;
-        MAP_BOUNDS.maxLat = mouseLat + yFrac * newLatSpan;
-        MAP_BOUNDS.minLat = MAP_BOUNDS.maxLat - newLatSpan;
-
+    const vm = globalThis.MeshScoutModules && globalThis.MeshScoutModules.vectorMap;
+    vm.bindVectorMapPanZoom(qs("#vector-map-svg"), qs("#map-cursor-pill"), {
+      getBounds: () => MAP_BOUNDS,
+      getHasDragged: () => hasDragged,
+      setHasDragged: (v) => { hasDragged = v; },
+      isDropPinMode: () => state.isDropPinMode,
+      calcSquare,
+      onEmbeddedMinimapClick: handleEmbeddedMinimapClick,
+      onViewportChanged: (b) => {
+        MAP_BOUNDS = b;
         renderVectorMap();
         scheduleViewportReload(MAP_BOUNDS);
       },
-      { passive: false }
-    );
+      onDropPin: (lat, lon) => handleMapDropPinClick(lat, lon),
+      onOpenCustomSite: (lat, lon) => openCustomSiteModal(lat, lon),
+    });
   }
 
   // ==========================================================================
@@ -4078,7 +2641,10 @@
     if (savePref) {
       try {
         localStorage.setItem("meshscout_map_mode", mode);
-      } catch (_) {}
+      } catch (err) { console.debug("map mode persist", err); }
+    }
+    if (guardOnlineTileEgress(mode, savePref)) {
+      return;
     }
     const shouldBeOnline = mode === "online";
     if (state.useTileOverlay === shouldBeOnline) {
@@ -4099,62 +2665,25 @@
 
     try {
       localStorage.setItem("meshscout_map_mode", state.useTileOverlay ? "online" : "offline");
-    } catch (_) {}
+    } catch (err) { console.debug("map mode toggle", err); }
 
     if (state.useTileOverlay && typeof window.L !== "undefined") {
       host.classList.add("active");
       vectorSvg.style.display = "none";
-      if (!state.leafletMap) {
-        state.leafletMap = window.L.map("leaflet-map", {
-          center: [
-            (MAP_BOUNDS.minLat + MAP_BOUNDS.maxLat) / 2,
-            (MAP_BOUNDS.minLon + MAP_BOUNDS.maxLon) / 2,
-          ],
-          zoom: state.preferences.last_zoom || 11,
-          closePopupOnClick: false,
-        });
-        if (!state.leafletMap.getPane("coveragePane")) {
-          const cp = state.leafletMap.createPane("coveragePane");
-          cp.style.zIndex = 350;
-          cp.style.pointerEvents = "none";
-        }
-        const tileLayer = window.L.tileLayer(
-          "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
-          {
-            attribution: "&copy; OpenStreetMap contributors",
-            maxZoom: 19,
-          }
-        );
-        tileLayer.on("tileerror", () => {
-          const ind = qs("#map-mode-indicator");
-          if (ind) {
-            ind.textContent = "MAP: ONLINE TILES (ERROR / OFFLINE FALLBACK)";
-            ind.style.borderColor = "var(--accent-amber)";
-          }
-        });
-        tileLayer.addTo(state.leafletMap);
-
-        state.leafletMap.on("moveend", () => {
-          if (!state.leafletMap || !state.useTileOverlay) return;
-          const b = state.leafletMap.getBounds();
-          const newBounds = {
-            minLat: b.getSouth(),
-            maxLat: b.getNorth(),
-            minLon: b.getWest(),
-            maxLon: b.getEast(),
-          };
+      const lsMod = globalThis.MeshScoutModules && globalThis.MeshScoutModules.leafletSync;
+      lsMod.ensureLeafletMapInstance({
+        state,
+        L: window.L,
+        mapBounds: MAP_BOUNDS,
+        coveragePane: "coveragePane",
+        qs,
+        onBoundsMoved: (newBounds) => {
           MAP_BOUNDS = normalizeMapBounds(newBounds);
           scheduleViewportReload(newBounds);
           syncLeafletMap();
-        });
-
-        state.leafletMap.on("click", (e) => {
-          if (!state.isDropPinMode) return;
-          const lat = e.latlng.lat;
-          const lon = e.latlng.lng;
-          handleMapDropPinClick(lat, lon);
-        });
-      }
+        },
+        onDropPinClick: handleMapDropPinClick,
+      });
 
       // Synchronize Leaflet bounds from vector MAP_BOUNDS
       try {
@@ -4162,7 +2691,7 @@
           [MAP_BOUNDS.minLat, MAP_BOUNDS.minLon],
           [MAP_BOUNDS.maxLat, MAP_BOUNDS.maxLon],
         ], { animate: false });
-      } catch (_) {}
+      } catch (err) { console.debug("initial fitBounds", err); }
 
       setTimeout(() => {
         if (state.leafletMap) {
@@ -4189,7 +2718,7 @@
             minLon: b.getWest(),
             maxLon: b.getEast(),
           });
-        } catch (_) {}
+        } catch (err) { console.debug("bounds sync", err); }
       }
       state.useTileOverlay = false;
       host.classList.remove("active");
@@ -4202,37 +2731,43 @@
 
   function syncLeafletMap(options = {}) {
     if (!state.leafletMap || typeof window.L === "undefined") return;
-    if (!state.leafletMap.getPane("coveragePane")) {
-      const cp = state.leafletMap.createPane("coveragePane");
-      cp.style.zIndex = 350;
-      cp.style.pointerEvents = "none";
-    }
-    const isPolygonsOnly = options.polygonsOnly === true;
+    const lsMod = globalThis.MeshScoutModules && globalThis.MeshScoutModules.leafletSync;
+    const overlay = buildMapOverlaySpec();
+    lsMod.syncLeafletCoreLayers({
+      L: window.L,
+      state,
+      polygonsOnly: Boolean(options && options.polygonsOnly),
+      mshNodes: overlay.mshNodes,
+      mcoreNodes: overlay.mcoreNodes,
+      coverageGaps: overlay.coverageGaps,
+      heatmapSpec: overlay.heatmapSpec,
+      escapeHtml,
+      formatDist,
+      getTowerConfig,
+      buildSitePopupHtml,
+      buildTowerPopupHtml,
+      buildTelemetryNodePopupHtml,
+      findEntityCoord: overlay.findEntityCoord,
+      formatCorridorHopPopupHtml: (hop) => {
+        const dirInfo = formatBidirectionalHopMargins(hop) || `${hop.link_margin_db >= 0 ? "+" : ""}${hop.link_margin_db.toFixed(1)}dB`;
+        return `<strong>Corridor Hop ${hop.hop_index}</strong><br>${escapeHtml(hop.origin_name)} -> ${escapeHtml(hop.target_name)}<br>${formatDist(hop.distance_km)} | ${escapeHtml(dirInfo)}`;
+      },
+      formatRouteLegPopupHtml: (leg) => {
+        const dirStr = formatBidirectionalHopMargins(leg) || `${leg.link_margin_db >= 0 ? "+" : ""}${leg.link_margin_db.toFixed(1)}dB`;
+        return `<strong>Leg ${leg.leg_index}: ${escapeHtml(leg.source_site_id)} &rarr; ${escapeHtml(leg.target_site_id)}</strong><br>${formatDist(leg.distance_km)} | ${escapeHtml(dirStr)}`;
+      },
+      formatWhatIfLinkPopupHtml: (link) => `<strong>What-If Backhaul</strong><br>${escapeHtml(link.site_a_id)} &harr; ${escapeHtml(link.site_b_id)}<br>${formatDist(link.distance_km)} | ${link.link_margin_db >= 0 ? "+" : ""}${link.link_margin_db.toFixed(1)} dB`,
+      onUniversalPick: handleUniversalMapPick,
+      onPopupPickNode: handlePopupPickNode,
+      onAddSiteToCorridor: addSiteToCorridor,
+      onAddTowerCandidate: addTowerAsCandidate,
+      onAddTelemetryCandidate: addTelemetryNodeAsCandidate,
+      onToggleWhatIf: toggleWhatIfSite,
+      onOpenLandownerModal: openLandownerModal,
+      onOpenSolarModal: openSolarModal,
+      onSiteClick: handleSiteClick,
+    });
 
-    if (state.leafletLinkLine) {
-      state.leafletLinkLine.remove();
-      state.leafletLinkLine = null;
-    }
-    if (state.leafletCorridorLines && state.leafletCorridorLines.length > 0) {
-      state.leafletCorridorLines.forEach((l) => l.remove());
-      state.leafletCorridorLines = [];
-    }
-    if (state.leafletRouteLines && state.leafletRouteLines.length > 0) {
-      state.leafletRouteLines.forEach((l) => l.remove());
-      state.leafletRouteLines = [];
-    }
-    if (state.leafletWhatIfBackhaulLines && state.leafletWhatIfBackhaulLines.length > 0) {
-      state.leafletWhatIfBackhaulLines.forEach((l) => l.remove());
-      state.leafletWhatIfBackhaulLines = [];
-    }
-    if (state.leafletWhatIfLayer) {
-      state.leafletWhatIfLayer.remove();
-      state.leafletWhatIfLayer = null;
-    }
-    if (state.leafletActiveCoverageLayer) {
-      state.leafletActiveCoverageLayer.remove();
-      state.leafletActiveCoverageLayer = null;
-    }
     if (state.leafletGraticuleLayer) {
       state.leafletGraticuleLayer.remove();
       state.leafletGraticuleLayer = null;
@@ -4244,733 +2779,6 @@
     if (state.leafletSummitsLayer) {
       state.leafletSummitsLayer.remove();
       state.leafletSummitsLayer = null;
-    }
-
-    if (!isPolygonsOnly) {
-      const activePopupSource = (state.leafletMap._popup && state.leafletMap._popup.isOpen())
-        ? state.leafletMap._popup._source
-        : null;
-
-      state.leafletMarkers = (state.leafletMarkers || []).filter((m) => {
-        if (m === activePopupSource) return true;
-        m.remove();
-        return false;
-      });
-
-      if (state.leafletHeatmapCircle) {
-        state.leafletHeatmapCircle.remove();
-        state.leafletHeatmapCircle = null;
-      }
-      if (state.leafletMqttMarkers) {
-        state.leafletMqttMarkers = state.leafletMqttMarkers.filter((m) => {
-          if (m === activePopupSource) return true;
-          m.remove();
-          return false;
-        });
-      }
-      if (state.leafletTelemetryMarkers) {
-        state.leafletTelemetryMarkers = state.leafletTelemetryMarkers.filter((m) => {
-          if (m === activePopupSource) return true;
-          m.remove();
-          return false;
-        });
-      }
-      if (state.leafletTowerMarkers) {
-        state.leafletTowerMarkers = state.leafletTowerMarkers.filter((m) => {
-          if (m === activePopupSource) return true;
-          m.remove();
-          return false;
-        });
-      }
-      if (state.leafletPinMarkers) {
-        state.leafletPinMarkers.forEach((m) => m.remove());
-        state.leafletPinMarkers = [];
-      }
-
-      // Meshtastic Nodes on Leaflet (TASK-1101)
-      if (state.showMeshtasticNodes || state.layerVisibility.meshtasticNodes) {
-        const mshNodes = (state.telemetryNodes && state.telemetryNodes.length > 0)
-          ? state.telemetryNodes.filter((n) => !n.protocol || n.protocol.toLowerCase().includes("meshtastic"))
-          : ((state.mqttReport && state.mqttReport.heard_nodes) || DEFAULT_MQTT_HEARD_NODES);
-
-        mshNodes.forEach((node) => {
-          if (state.leafletTelemetryMarkers.some((existing) => existing._nodeId === node.node_id)) {
-            return;
-          }
-          const coord = node.coordinate || node;
-          const lat = coord.lat != null ? coord.lat : coord.latitude;
-          const lon = coord.lon != null ? coord.lon : coord.longitude;
-          if (lat && lon) {
-            const marker = window.L.circleMarker([lat, lon], {
-              radius: 6.5,
-              color: "#ffffff",
-              fillColor: "oklch(0.75 0.16 195)",
-              fillOpacity: 0.9,
-              weight: 1.5,
-              className: "leaflet-telemetry-node-meshtastic",
-            })
-              .bindPopup(buildTelemetryNodePopupHtml(node), { autoPan: false, closeButton: true })
-              .bindTooltip(`[MSH] ${escapeHtml(node.short_name || node.name || "Node")}`);
-            marker._nodeId = node.node_id;
-            marker.on("click", (e) => {
-              if (handleUniversalMapPick("telemetry", node)) {
-                if (window.L && window.L.DomEvent) window.L.DomEvent.stopPropagation(e);
-                return;
-              }
-            });
-            marker.on("popupopen", (e) => {
-              marker.closeTooltip();
-              const container = e.popup.getElement();
-              if (!container) return;
-              const btn = container.querySelector(".add-telemetry-candidate-btn");
-              if (btn) {
-                btn.onclick = (ev) => {
-                  ev.stopPropagation();
-                  addTelemetryNodeAsCandidate(node);
-                };
-              }
-              const pickABtn = container.querySelector(".tower-pick-node-a-btn");
-              if (pickABtn) {
-                pickABtn.onclick = async (ev) => {
-                  ev.stopPropagation();
-                  await handlePopupPickNode("A", "telemetry", node);
-                };
-              }
-              const pickBBtn = container.querySelector(".tower-pick-node-b-btn");
-              if (pickBBtn) {
-                pickBBtn.onclick = async (ev) => {
-                  ev.stopPropagation();
-                  await handlePopupPickNode("B", "telemetry", node);
-                };
-              }
-              const chainBtn = container.querySelector(".telemetry-add-chain-btn");
-              if (chainBtn) {
-                chainBtn.onclick = (ev) => {
-                  ev.stopPropagation();
-                  addSiteToCorridor(node.node_id);
-                };
-              }
-            });
-            marker.addTo(state.leafletMap);
-            state.leafletTelemetryMarkers.push(marker);
-          }
-        });
-      }
-
-      // MeshCore / Reticulum Identity Nodes on Leaflet (TASK-1101)
-      if (state.showMeshCoreNodes || state.layerVisibility.meshcoreNodes) {
-        const mcoreNodes = (state.telemetryNodes && state.telemetryNodes.length > 0)
-          ? state.telemetryNodes.filter((n) => n.protocol && n.protocol.toLowerCase().includes("meshcore"))
-          : FALLBACK_REGIONAL_TELEMETRY.filter((n) => n.protocol && n.protocol.toLowerCase().includes("meshcore"));
-
-        mcoreNodes.forEach((node) => {
-          if (state.leafletTelemetryMarkers.some((existing) => existing._nodeId === node.node_id)) {
-            return;
-          }
-          const coord = node.coordinate || node;
-          const lat = coord.lat != null ? coord.lat : coord.latitude;
-          const lon = coord.lon != null ? coord.lon : coord.longitude;
-          if (lat && lon) {
-            const marker = window.L.circleMarker([lat, lon], {
-              radius: 7,
-              color: "#ffffff",
-              fillColor: "oklch(0.70 0.18 300)",
-              fillOpacity: 0.9,
-              weight: 1.5,
-              className: "leaflet-telemetry-node-meshcore",
-            })
-              .bindPopup(buildTelemetryNodePopupHtml(node), { autoPan: false, closeButton: true })
-              .bindTooltip(`[MCORE] ${escapeHtml(node.long_name || node.name || "Node")}`);
-            marker._nodeId = node.node_id;
-            marker.on("click", (e) => {
-              if (handleUniversalMapPick("telemetry", node)) {
-                if (window.L && window.L.DomEvent) window.L.DomEvent.stopPropagation(e);
-                return;
-              }
-            });
-            marker.on("popupopen", (e) => {
-              marker.closeTooltip();
-              const container = e.popup.getElement();
-              if (!container) return;
-              const btn = container.querySelector(".add-telemetry-candidate-btn");
-              if (btn) {
-                btn.onclick = (ev) => {
-                  ev.stopPropagation();
-                  addTelemetryNodeAsCandidate(node);
-                };
-              }
-              const pickABtn = container.querySelector(".tower-pick-node-a-btn");
-              if (pickABtn) {
-                pickABtn.onclick = async (ev) => {
-                  ev.stopPropagation();
-                  await handlePopupPickNode("A", "telemetry", node);
-                };
-              }
-              const pickBBtn = container.querySelector(".tower-pick-node-b-btn");
-              if (pickBBtn) {
-                pickBBtn.onclick = async (ev) => {
-                  ev.stopPropagation();
-                  await handlePopupPickNode("B", "telemetry", node);
-                };
-              }
-              const chainBtn = container.querySelector(".telemetry-add-chain-btn");
-              if (chainBtn) {
-                chainBtn.onclick = (ev) => {
-                  ev.stopPropagation();
-                  addSiteToCorridor(node.node_id);
-                };
-              }
-            });
-            marker.addTo(state.leafletMap);
-            state.leafletTelemetryMarkers.push(marker);
-          }
-        });
-      }
-
-      // Unobserved Municipal Coverage Gaps on Leaflet (TASK-1052, TASK-1101)
-      if (state.showCoverageGaps || state.layerVisibility.coverageGaps) {
-        const rep = state.mqttReport;
-        const gaps = (rep && (rep.unobserved_gaps || (rep.report && rep.report.unobserved_gaps) || rep.gaps)) || DEFAULT_UNOBSERVED_GAPS;
-        gaps.forEach((gap) => {
-          const coord = gap.coordinate || gap;
-          const lat = coord.lat != null ? coord.lat : coord.latitude;
-          const lon = coord.lon != null ? coord.lon : coord.longitude;
-          if (lat && lon) {
-            const ring = window.L.circle([lat, lon], {
-              pane: "coveragePane",
-              radius: 3500,
-              color: "#f59e0b",
-              fillColor: "#f59e0b",
-              fillOpacity: 0.20,
-              dashArray: "6, 6",
-              weight: 2.0,
-              interactive: false,
-            });
-            ring.addTo(state.leafletMap);
-            state.leafletMqttMarkers.push(ring);
-
-            const dot = window.L.circleMarker([lat, lon], {
-              radius: 6,
-              color: "#b45309",
-              fillColor: "#fbbf24",
-              fillOpacity: 1.0,
-              weight: 2,
-            }).bindPopup(`<strong>Unobserved Municipality: ${escapeHtml(gap.town_name || gap.name)}</strong><br>Population: ${gap.population ? gap.population.toLocaleString() : "N/A"}<br>Nearest Node: ${gap.nearest_observed_node_distance_km ? formatDist(gap.nearest_observed_node_distance_km) : "--"}`, { autoPan: false, closeButton: true });
-            dot.addTo(state.leafletMap);
-            state.leafletMqttMarkers.push(dot);
-          }
-        });
-      }
-
-      // Heatmap Layer on Leaflet (TASK-1033, TASK-1036 & TASK-1330)
-      if (state.layerVisibility.heatmap) {
-        const origin = getHeatmapOrigin();
-        const vsDir = getActiveViewshedDirection();
-        const vsKey = buildViewshedCacheKey(origin);
-        const vsData = state.viewshedCache ? state.viewshedCache[vsKey] : null;
-        if (!vsData) {
-          fetchViewshedPolygon(origin);
-        }
-        const polyColor = vsDir === "uplink" ? "#06b6d4" : "#25d085";
-
-        if (vsData && vsData.los_polygon) {
-          state.leafletHeatmapCircle = window.L.polygon(vsData.los_polygon, {
-            pane: "coveragePane",
-            color: polyColor,
-            weight: 2,
-            fillColor: polyColor,
-            fillOpacity: 0.22,
-            interactive: false,
-          }).addTo(state.leafletMap);
-        } else {
-          state.leafletHeatmapCircle = window.L.circle([origin.lat, origin.lon], {
-            pane: "coveragePane",
-            radius: origin.dHorizKm * 1000,
-            color: polyColor,
-            weight: 1.5,
-            dashArray: "5, 5",
-            fillColor: polyColor,
-            fillOpacity: 0.12,
-            interactive: false,
-          }).addTo(state.leafletMap);
-        }
-      }
-
-      // Home marker
-      const homeMarker = window.L.circleMarker(
-        [state.preferences.home_lat, state.preferences.home_lon],
-        {
-          radius: 8,
-          color: "#25d085",
-          weight: 2,
-          fillColor: "#25d085",
-          fillOpacity: 0.9,
-        }
-      )
-        .bindTooltip(`HOME: ${escapeHtml(state.preferences.home_name)} (${escapeHtml(state.maidenhead)})`)
-        .addTo(state.leafletMap);
-      state.leafletMarkers.push(homeMarker);
-
-      if (state.layerVisibility.towers !== false) {
-        state.sites.forEach((s) => {
-          if (state.leafletMarkers.some((existing) => existing._siteId === s.site_id)) {
-            return;
-          }
-          const isNodeA = state.linkMode === "backhaul" && s.site_id === state.backhaulNodeAId;
-          const isNodeB = state.linkMode === "backhaul" && s.site_id === state.backhaulNodeBId;
-          const isSelected = state.linkMode === "backhaul" ? (isNodeA || isNodeB) : s.site_id === state.selectedSiteId;
-          const markerColor = isNodeA
-            ? "#25d085"
-            : isNodeB
-            ? "#00e5ff"
-            : s.status === "active_on_air"
-            ? "#25d085"
-            : "#e8a838";
-
-          const popupHtml = buildSitePopupHtml(s);
-
-          const m = window.L.circleMarker([s.lat, s.lon], {
-            radius: isSelected ? 8.5 : 6,
-            color: markerColor,
-            weight: isSelected ? 2.5 : 1.5,
-            fillColor: markerColor,
-            fillOpacity: 0.85,
-            className: "site-marker",
-          })
-            .bindPopup(popupHtml, { autoPan: false, closeButton: true })
-            .bindTooltip(`${escapeHtml(s.site_id)}: ${escapeHtml(s.name)}${isNodeA ? " [NODE A]" : isNodeB ? " [NODE B]" : ""}`);
-
-          m._siteId = s.site_id;
-          m.on("click", (e) => {
-            if (handleUniversalMapPick("site", s)) {
-              if (window.L && window.L.DomEvent) window.L.DomEvent.stopPropagation(e);
-              return;
-            }
-            handleSiteClick(s.site_id);
-          });
-          m.on("popupopen", (e) => {
-            m.closeTooltip();
-            const container = e.popup.getElement();
-            if (!container) return;
-            const whatifBtn = container.querySelector(".whatif-toggle-btn");
-            if (whatifBtn) {
-              whatifBtn.onclick = (ev) => {
-                ev.stopPropagation();
-                toggleWhatIfSite(s.site_id);
-              };
-            }
-            const pickABtn = container.querySelector(".tower-pick-node-a-btn");
-            if (pickABtn) {
-              pickABtn.onclick = async (ev) => {
-                ev.stopPropagation();
-                await handlePopupPickNode("A", "site", s);
-              };
-            }
-            const pickBBtn = container.querySelector(".tower-pick-node-b-btn");
-            if (pickBBtn) {
-              pickBBtn.onclick = async (ev) => {
-                ev.stopPropagation();
-                await handlePopupPickNode("B", "site", s);
-              };
-            }
-            const chainBtn = container.querySelector(".tower-add-chain-btn");
-            if (chainBtn) {
-              chainBtn.onclick = async (ev) => {
-                ev.stopPropagation();
-                await addSiteToCorridor(s.site_id);
-              };
-            }
-            const briefBtn = container.querySelector(".tower-landowner-brief-btn");
-            if (briefBtn) {
-              briefBtn.onclick = (ev) => {
-                ev.stopPropagation();
-                openLandownerModal(s.site_id, s);
-              };
-            }
-            const solarBtn = container.querySelector(".tower-solar-sizing-btn");
-            if (solarBtn) {
-              solarBtn.onclick = (ev) => {
-                ev.stopPropagation();
-                openSolarModal(s.site_id, s);
-              };
-            }
-          });
-          m._siteId = s.site_id;
-          m.addTo(state.leafletMap);
-          state.leafletMarkers.push(m);
-        });
-      }
-
-      // Civic Infrastructure & Tower Markers on Leaflet (TASK-1095)
-      if (state.civicTowers && state.civicTowers.length) {
-        state.civicTowers.forEach((tower) => {
-          if (state.leafletTowerMarkers.some((existing) => existing._towerId === tower.site_id)) {
-            return;
-          }
-          const loc = tower.location || {};
-          const lat = loc.lat != null ? loc.lat : (tower.lat != null ? tower.lat : 0);
-          const lon = loc.lon != null ? loc.lon : (tower.lon != null ? tower.lon : 0);
-          if (!lat || !lon) return;
-
-          const cfg = getTowerConfig(tower.site_type);
-          const popupHtml = buildTowerPopupHtml(tower);
-
-          const m = window.L.circleMarker([lat, lon], {
-            radius: 6.5,
-            color: cfg.color,
-            fillColor: cfg.color,
-            fillOpacity: 0.9,
-            weight: 1.5,
-            className: "tower-marker",
-          })
-            .bindPopup(popupHtml, { autoPan: false, closeButton: true })
-            .bindTooltip(`${cfg.label} ${escapeHtml(tower.name)}`);
-
-          m._towerId = tower.site_id;
-          m.on("click", (e) => {
-            if (handleUniversalMapPick("tower", tower)) {
-              if (window.L && window.L.DomEvent) window.L.DomEvent.stopPropagation(e);
-              return;
-            }
-          });
-          m.on("popupopen", (e) => {
-            m.closeTooltip();
-            const container = e.popup.getElement();
-            if (!container) return;
-            const btn = container.querySelector(".add-tower-candidate-btn");
-            if (btn) {
-              btn.onclick = (ev) => {
-                ev.stopPropagation();
-                addTowerAsCandidate(tower);
-              };
-            }
-            const whatifBtn = container.querySelector(".whatif-toggle-btn");
-            if (whatifBtn) {
-              whatifBtn.onclick = (ev) => {
-                ev.stopPropagation();
-                toggleWhatIfSite(tower.site_id);
-              };
-            }
-            const pickABtn = container.querySelector(".tower-pick-node-a-btn");
-            if (pickABtn) {
-              pickABtn.onclick = async (ev) => {
-                ev.stopPropagation();
-                await handlePopupPickNode("A", "tower", tower);
-              };
-            }
-            const pickBBtn = container.querySelector(".tower-pick-node-b-btn");
-            if (pickBBtn) {
-              pickBBtn.onclick = async (ev) => {
-                ev.stopPropagation();
-                await handlePopupPickNode("B", "tower", tower);
-              };
-            }
-            const chainBtn = container.querySelector(".tower-add-chain-btn");
-            if (chainBtn) {
-              chainBtn.onclick = (ev) => {
-                ev.stopPropagation();
-                addSiteToCorridor(tower.site_id);
-              };
-            }
-            const briefBtn = container.querySelector(".tower-landowner-brief-btn");
-            if (briefBtn) {
-              briefBtn.onclick = (ev) => {
-                ev.stopPropagation();
-                openLandownerModal(tower.site_id, tower);
-              };
-            }
-            const solarBtn = container.querySelector(".tower-solar-sizing-btn");
-            if (solarBtn) {
-              solarBtn.onclick = (ev) => {
-                ev.stopPropagation();
-                openSolarModal(tower.site_id, tower);
-              };
-            }
-          });
-
-          m.addTo(state.leafletMap);
-          state.leafletTowerMarkers.push(m);
-        });
-      }
-    }
-
-    if (state.linkMode === "backhaul") {
-      const nodeA = state.sites.find((s) => s.site_id === state.backhaulNodeAId);
-      const nodeB = state.sites.find((s) => s.site_id === state.backhaulNodeBId);
-      if (nodeA && nodeB) {
-        state.leafletLinkLine = window.L.polyline(
-          [
-            [nodeA.lat, nodeA.lon],
-            [nodeB.lat, nodeB.lon],
-          ],
-          { color: "#00e5ff", weight: 2.8, dashArray: "6, 4" }
-        ).addTo(state.leafletMap);
-      }
-      if (state.currentRoute && state.currentRoute.route_found && Array.isArray(state.currentRoute.legs) && state.currentRoute.legs.length > 1) {
-        state.leafletRouteLines = state.leafletRouteLines || [];
-        state.currentRoute.legs.forEach((leg, idx) => {
-          const legSrc = state.sites.find((s) => s.site_id === leg.source_site_id);
-          const legDst = state.sites.find((s) => s.site_id === leg.target_site_id);
-          if (legSrc && legDst) {
-            const bidirPopup = formatBidirectionalHopMargins(leg);
-            const reachPopup = leg.reachability_state
-              ? `<br>Reachability: ${renderReachabilityBadgeHtml(leg.reachability_state)}`
-              : "";
-            const rLine = window.L.polyline(
-              [
-                [legSrc.lat, legSrc.lon],
-                [legDst.lat, legDst.lon],
-              ],
-              { color: "#38bdf8", weight: 2.6, dashArray: "5, 3" }
-            )
-              .bindPopup(
-                `<strong>Mesh Route Leg #${idx + 1}: ${escapeHtml(leg.source_site_id)} -&gt; ${escapeHtml(leg.target_site_id)}</strong><br>` +
-                `Link Margin: ${formatSignedDb(leg.link_margin_db)}` +
-                (bidirPopup ? `<br>${escapeHtml(bidirPopup)}` : "") +
-                reachPopup
-              )
-              .addTo(state.leafletMap);
-            state.leafletRouteLines.push(rLine);
-          }
-        });
-      }
-    } else {
-      const sel = state.sites.find((s) => s.site_id === state.selectedSiteId);
-      if (sel) {
-        state.leafletLinkLine = window.L.polyline(
-          [
-            [state.preferences.home_lat, state.preferences.home_lon],
-            [sel.lat, sel.lon],
-          ],
-          { color: "#25d085", weight: 2.5 }
-        ).addTo(state.leafletMap);
-      }
-    }
-
-    // Multi-Hop Trunk Corridor Polylines on Leaflet (TASK-1111)
-    if (state.corridorResult && state.corridorResult.hops && state.corridorResult.hops.length > 0) {
-      state.corridorResult.hops.forEach((hop) => {
-        const orig = state.sites.find((s) => s.site_id === hop.origin_site_id);
-        const targ = state.sites.find((s) => s.site_id === hop.target_site_id);
-        if (orig && targ) {
-          const isAlligator = hop.reachability_state === "hear_only_alligator";
-          const hopColor = !hop.has_line_of_sight
-            ? "#ef4444"
-            : (isAlligator ? "#f59e0b" : "#25d085");
-          const bidirPopup = formatBidirectionalHopMargins(hop);
-          const reachPopup = hop.reachability_state
-            ? `<br>Reachability: ${renderReachabilityBadgeHtml(hop.reachability_state)}`
-            : "";
-          const line = window.L.polyline(
-            [
-              [orig.lat, orig.lon],
-              [targ.lat, targ.lon],
-            ],
-            {
-              color: hopColor,
-              weight: 3.5,
-              opacity: 0.9,
-              dashArray: (!hop.has_line_of_sight || isAlligator) ? "6, 4" : undefined,
-            }
-          )
-            .bindPopup(
-              `<strong>Corridor Hop #${hop.hop_index + 1}: ${escapeHtml(hop.origin_site_id)} -&gt; ${escapeHtml(hop.target_site_id)}</strong><br>` +
-              `Worst Margin: ${formatSignedDb(hop.link_margin_db)}` +
-              (bidirPopup ? `<br>${escapeHtml(bidirPopup)}` : "") +
-              reachPopup
-            )
-            .addTo(state.leafletMap);
-          state.leafletCorridorLines.push(line);
-        }
-      });
-    } else if (state.corridorSiteIds && state.corridorSiteIds.length >= 2) {
-      for (let i = 0; i < state.corridorSiteIds.length - 1; i++) {
-        const orig = state.sites.find((s) => s.site_id === state.corridorSiteIds[i]);
-        const targ = state.sites.find((s) => s.site_id === state.corridorSiteIds[i + 1]);
-        if (orig && targ) {
-          const line = window.L.polyline(
-            [
-              [orig.lat, orig.lon],
-              [targ.lat, targ.lon],
-            ],
-            {
-              color: "#00e5ff",
-              weight: 2.5,
-              opacity: 0.8,
-              dashArray: "4, 4",
-            }
-          ).addTo(state.leafletMap);
-          state.leafletCorridorLines.push(line);
-        }
-      }
-    }
-
-    // Active Network Coverage Polygons on Leaflet (TASK-1106)
-    if (state.showActiveCoverage && state.activeNetworkViewshed) {
-      const cv = state.activeNetworkViewshed;
-      const polys = (cv.composite_polygons && cv.composite_polygons.length)
-        ? cv.composite_polygons
-        : (cv.individual_polygons ? Object.values(cv.individual_polygons) : []);
-      const leafletRings = polys.map((ring) => {
-        return ring.map((pt) => {
-          const lon = Math.abs(pt[0]) > Math.abs(pt[1]) ? pt[0] : pt[1];
-          const lat = Math.abs(pt[0]) > Math.abs(pt[1]) ? pt[1] : pt[0];
-          return [lat, lon];
-        });
-      });
-      if (leafletRings.length) {
-        state.leafletActiveCoverageLayer = window.L.polygon(leafletRings, {
-          pane: "coveragePane",
-          color: "#25d085",
-          weight: 1.5,
-          fillColor: "#25d085",
-          fillOpacity: 0.18,
-          interactive: false,
-        }).addTo(state.leafletMap);
-      }
-    }
-
-    // What-If Scenario Coverage Polygons and Backhaul on Leaflet (TASK-1106)
-    if (state.showWhatIfCoverage && state.whatIfViewshed) {
-      const cv = state.whatIfViewshed;
-      const polys = (cv.composite_polygons && cv.composite_polygons.length)
-        ? cv.composite_polygons
-        : (cv.individual_polygons ? Object.values(cv.individual_polygons) : []);
-      const leafletRings = polys.map((ring) => {
-        return ring.map((pt) => {
-          const lon = Math.abs(pt[0]) > Math.abs(pt[1]) ? pt[0] : pt[1];
-          const lat = Math.abs(pt[0]) > Math.abs(pt[1]) ? pt[1] : pt[0];
-          return [lat, lon];
-        });
-      });
-      if (leafletRings.length) {
-        state.leafletWhatIfLayer = window.L.polygon(leafletRings, {
-          pane: "coveragePane",
-          color: "#00e5ff",
-          weight: 2,
-          dashArray: "4, 4",
-          fillColor: "#00e5ff",
-          fillOpacity: 0.22,
-          interactive: false,
-        }).addTo(state.leafletMap);
-      }
-
-      // Backhaul links on Leaflet
-      if (cv.intersite_backhaul_links && cv.intersite_backhaul_links.length > 0) {
-        const findCoord = (sid) => {
-          const s = state.sites.find((x) => x.site_id === sid);
-          if (s) return { lat: s.lat, lon: s.lon };
-          const p = state.adHocPins.find((x) => x.pin_id === sid || `adhoc_${x.pin_id}` === sid);
-          if (p) return { lat: p.lat, lon: p.lon };
-          const t = state.civicTowers.find((x) => x.site_id === sid);
-          if (t) {
-            const loc = t.location || {};
-            return { lat: loc.lat != null ? loc.lat : t.lat, lon: loc.lon != null ? loc.lon : t.lon };
-          }
-          return null;
-        };
-
-        state.leafletWhatIfBackhaulLines = state.leafletWhatIfBackhaulLines || [];
-        cv.intersite_backhaul_links.forEach((link) => {
-          const posA = findCoord(link.site_a_id);
-          const posB = findCoord(link.site_b_id);
-          if (posA && posB) {
-            const isAlligator = link.reachability_state === "hear_only_alligator";
-            const linkColor = !link.has_line_of_sight
-              ? "#ef4444"
-              : (isAlligator ? "#f59e0b" : "#25d085");
-            const bidirPopup = formatBidirectionalHopMargins(link);
-            const reachPopup = link.reachability_state
-              ? `<br>Reachability: ${renderReachabilityBadgeHtml(link.reachability_state)}`
-              : "";
-            const polyline = window.L.polyline(
-              [[posA.lat, posA.lon], [posB.lat, posB.lon]],
-              {
-                color: linkColor,
-                weight: link.has_line_of_sight ? 2.5 : 2,
-                dashArray: (!link.has_line_of_sight || isAlligator) ? "4, 4" : null,
-              }
-            ).bindPopup(`
-              <strong>Backhaul Link: ${escapeHtml(link.site_a_id)} &lt;-&gt; ${escapeHtml(link.site_b_id)}</strong><br>
-              Status: ${link.has_line_of_sight ? '<span style="color:#25d085;font-weight:700;">Clear LOS</span>' : '<span style="color:#ef4444;font-weight:700;">Obstructed</span>'}<br>
-              Distance: ${formatDist(link.distance_km)}<br>
-              Link Margin: ${link.link_margin_db != null ? link.link_margin_db.toFixed(1) : "--"} dB${bidirPopup ? `<br>${escapeHtml(bidirPopup)}` : ""}${reachPopup}
-            `);
-            polyline.addTo(state.leafletMap);
-            state.leafletWhatIfBackhaulLines.push(polyline);
-          }
-        });
-      }
-    }
-
-    // Ad-Hoc Tactical Pins on Leaflet (TASK-1106)
-    if (state.adHocPins && state.adHocPins.length) {
-      state.adHocPins.forEach((pin) => {
-        const marker = window.L.circleMarker([pin.lat, pin.lon], {
-          radius: 8.5,
-          color: "#00e5ff",
-          weight: 2,
-          fillColor: "#00e5ff",
-          fillOpacity: 0.9,
-          className: "leaflet-adhoc-pin",
-        });
-        marker.on("click", (e) => {
-          if (handleUniversalMapPick("pin", pin)) {
-            if (window.L && window.L.DomEvent) window.L.DomEvent.stopPropagation(e);
-            return;
-          }
-        });
-        marker.bindPopup(`
-          <div class="tower-popup-card">
-            <div class="tower-popup-header">
-              <h4 class="tower-popup-title">📍 ${escapeHtml(pin.name || "Tactical Pin")}</h4>
-              <span class="telemetry-badge whatif-badge">[TACTICAL AD-HOC PIN]</span>
-            </div>
-            <div class="tower-popup-meta">
-              Ground Elev: <strong>${Math.round(pin.elevation_m || 0)}m ASL</strong> | Mast: <strong>${Math.round(pin.mast_height_m || 10)}m AGL</strong>
-              <br>Coords: <code>${pin.lat.toFixed(4)}°N, ${Math.abs(pin.lon).toFixed(4)}°W</code>
-            </div>
-            <div class="tower-popup-actions">
-              <button type="button" class="brutal-btn btn-xs tower-add-chain-btn" data-pin-id="${escapeHtml(pin.pin_id)}" title="Add pin to multi-hop backhaul corridor">[🔗 + Chain]</button>
-              <button type="button" class="brutal-btn btn-xs tower-pick-node-a-btn" data-pin-id="${escapeHtml(pin.pin_id)}">[🎯 Node A]</button>
-              <button type="button" class="brutal-btn btn-xs tower-pick-node-b-btn" data-pin-id="${escapeHtml(pin.pin_id)}">[🎯 Node B]</button>
-              <button type="button" class="brutal-btn btn-xs edit-adhoc-pin-btn" data-pin-id="${escapeHtml(pin.pin_id)}">
-                Edit Pin
-              </button>
-              <button type="button" class="brutal-btn btn-xs btn-danger remove-adhoc-pin-btn" data-pin-id="${escapeHtml(pin.pin_id)}">
-                Remove
-              </button>
-            </div>
-          </div>
-        `);
-        marker.on("popupopen", (e) => {
-          const container = e.popup.getElement();
-          if (!container) return;
-          const chainBtn = container.querySelector(".tower-add-chain-btn");
-          if (chainBtn) {
-            chainBtn.onclick = (ev) => {
-              ev.stopPropagation();
-              addSiteToCorridor(pin.pin_id);
-            };
-          }
-          const pickABtn = container.querySelector(".tower-pick-node-a-btn");
-          if (pickABtn) {
-            pickABtn.onclick = async (ev) => {
-              ev.stopPropagation();
-              await handlePopupPickNode("A", "pin", pin);
-            };
-          }
-          const pickBBtn = container.querySelector(".tower-pick-node-b-btn");
-          if (pickBBtn) {
-            pickBBtn.onclick = async (ev) => {
-              ev.stopPropagation();
-              await handlePopupPickNode("B", "pin", pin);
-            };
-          }
-        });
-        marker.addTo(state.leafletMap);
-        state.leafletPinMarkers.push(marker);
-      });
     }
 
     // Render Maidenhead Graticule if state.layerVisibility.graticule (TASK-1113)
@@ -5099,23 +2907,10 @@
   // INTERACTIVE SVG TERRAIN & 60% FIRST FRESNEL ZONE CROSS-SECTION (#fresnel-svg)
   // ==========================================================================
   function renderFresnelChart(linkData) {
+    const fcMod = globalThis.MeshScoutModules && globalThis.MeshScoutModules.fresnelChart;
     const svg = qs("#fresnel-svg");
     if (!linkData) {
-      if (svg) svg.innerHTML = "";
-      const titleEl = qs("#fresnel-link-title");
-      if (titleEl) titleEl.textContent = "SELECT TARGET SITE OR TOWER TO EVALUATE 1ST FRESNEL ZONE CLEARANCE";
-      const distEl = qs("#tel-distance"); if (distEl) distEl.textContent = "--";
-      const fsplEl = qs("#tel-fspl"); if (fsplEl) fsplEl.textContent = "--";
-      const diffEl = qs("#tel-diff"); if (diffEl) diffEl.textContent = "--";
-      const rxEl = qs("#tel-rx"); if (rxEl) rxEl.textContent = "--";
-      const marginEl = qs("#tel-margin"); if (marginEl) { marginEl.textContent = "--"; marginEl.className = "tel-val"; }
-      const dirMarginsEl = qs("#tel-dir-margins"); if (dirMarginsEl) { dirMarginsEl.textContent = "--"; dirMarginsEl.removeAttribute("title"); }
-      const reachEl = qs("#tel-reachability"); if (reachEl) reachEl.textContent = "--";
-      const clearEl = qs("#tel-fresnel-clear"); if (clearEl) { clearEl.textContent = "--"; clearEl.className = "tel-val"; }
-      const fresnelReachBadge = qs("#fresnel-reachability-badge");
-      if (fresnelReachBadge) {
-        fresnelReachBadge.style.display = "none";
-      }
+      fcMod.resetFresnelSvgAndReadouts(qs);
       const dynamicBadge = qs("#fresnel-dynamic-badge");
       if (dynamicBadge) {
         dynamicBadge.textContent = "60% FRESNEL CLEAR";
@@ -5131,21 +2926,8 @@
     const lb = linkData.link_budget;
     const fa = linkData.fresnel_analysis;
 
-    // Update header & telemetry readout bar
-    if (state.linkMode === "backhaul") {
-      const nodeA = state.sites.find((s) => s.site_id === state.backhaulNodeAId) || linkData.source;
-      const nodeB = state.sites.find((s) => s.site_id === state.backhaulNodeBId) || linkData.target;
-      qs("#fresnel-link-title").textContent = `BACKHAUL: ${nodeA.name} [${nodeA.site_id}] <───> ${nodeB.name} [${nodeB.site_id}]`;
-    } else {
-      qs("#fresnel-link-title").textContent = `${linkData.source.site_id} (${linkData.source.name}) → ${linkData.target.site_id} (${linkData.target.name})`;
-    }
-    qs("#tel-distance").textContent = formatDist(lb.distance_km, 2);
-    qs("#tel-fspl").textContent = `${lb.free_space_loss_db.toFixed(1)} dB`;
-    qs("#tel-diff").textContent = `${lb.diffraction_loss_db.toFixed(1)} dB`;
-    qs("#tel-rx").textContent = `${lb.rx_power_dbm.toFixed(1)} dBm`;
-    qs("#tel-margin").textContent = `${lb.link_margin_db >= 0 ? "+" : ""}${lb.link_margin_db.toFixed(1)} dB`;
+    fcMod.renderFresnelTitleAndCoreReadouts(linkData, { state, qs, formatDist });
 
-    // Directional margins & reachability badge (TASK-1330)
     const dirLabelEl = qs("#tel-dir-margins-label");
     const dirValEl = qs("#tel-dir-margins");
     const hasDirMargins = lb && (lb.downlink_margin_db != null || lb.uplink_margin_db != null);
@@ -5157,8 +2939,7 @@
           const baStr = formatSignedDb(lb.uplink_margin_db);
           dirValEl.textContent = `A -> B ${abStr} | B -> A ${baStr}`;
           const asymTxt = lb.asymmetry_delta_db != null && !Number.isNaN(Number(lb.asymmetry_delta_db))
-            ? ` | Asymmetry Delta: ${Number(lb.asymmetry_delta_db).toFixed(1)} dB`
-            : "";
+            ? ` | Asymmetry Delta: ${Number(lb.asymmetry_delta_db).toFixed(1)} dB` : "";
           dirValEl.title = `Site A -> Site B: ${abStr} | Site B -> Site A: ${baStr}${asymTxt}`;
         } else {
           dirValEl.textContent = "--";
@@ -5173,8 +2954,7 @@
           const ulStr = formatSignedDb(lb.uplink_margin_db);
           dirValEl.textContent = `DL ${dlStr} | UL ${ulStr}`;
           const asymTxt = lb.asymmetry_delta_db != null && !Number.isNaN(Number(lb.asymmetry_delta_db))
-            ? ` | Asymmetry Delta: ${Number(lb.asymmetry_delta_db).toFixed(1)} dB`
-            : "";
+            ? ` | Asymmetry Delta: ${Number(lb.asymmetry_delta_db).toFixed(1)} dB` : "";
           dirValEl.title = `Downlink (Tower -> Client): ${dlStr} | Uplink (Client -> Tower): ${ulStr}${asymTxt}`;
         } else {
           dirValEl.textContent = "--";
@@ -5186,11 +2966,8 @@
     const reachMeta = lb ? getReachabilityMeta(lb.reachability_state) : null;
     const reachEl = qs("#tel-reachability");
     if (reachEl) {
-      if (reachMeta) {
-        reachEl.innerHTML = renderReachabilityBadgeHtml(lb.reachability_state);
-      } else {
-        reachEl.textContent = "--";
-      }
+      if (reachMeta) reachEl.innerHTML = renderReachabilityBadgeHtml(lb.reachability_state);
+      else reachEl.textContent = "--";
     }
     const fresnelReachBadge = qs("#fresnel-reachability-badge");
     if (fresnelReachBadge) {
@@ -5204,17 +2981,7 @@
       }
     }
 
-    const clearEl = qs("#tel-fresnel-clear");
-    if (fa.fresnel_60pct_clear) {
-      clearEl.textContent = `CLEAR (${(fa.min_clearance_ratio * 100).toFixed(0)}% F1)`;
-      clearEl.style.color = "oklch(0.76 0.17 155)";
-    } else if (fa.has_line_of_sight) {
-      clearEl.textContent = `GRAZING (${(fa.min_clearance_ratio * 100).toFixed(0)}% F1)`;
-      clearEl.style.color = "oklch(0.80 0.16 80)";
-    } else {
-      clearEl.textContent = `OBSTRUCTED (${fa.min_clearance_m.toFixed(1)}m)`;
-      clearEl.style.color = "oklch(0.68 0.19 25)";
-    }
+    fcMod.renderFresnelClearanceReadout(fa, qs);
 
     const dynamicBadge = qs("#fresnel-dynamic-badge");
     if (dynamicBadge) {
@@ -5231,226 +2998,8 @@
       }
     }
 
-    const dt = lb.downtilt_analysis;
-    const dtEl = qs("#tel-downtilt");
-    if (dtEl) {
-      if (dt && dt.is_overshooting) {
-        dtEl.textContent = `⚠ ${dt.look_down_angle_deg}° (OVERSHOOT)`;
-        dtEl.style.color = "oklch(0.68 0.19 25)";
-        dtEl.title = dt.recommendation;
-      } else if (dt && dt.look_down_angle_deg > 1.0) {
-        dtEl.textContent = `${dt.look_down_angle_deg}° (HPBW ${dt.vertical_beamwidth_deg}°)`;
-        dtEl.style.color = "oklch(0.80 0.16 80)";
-        dtEl.title = dt.recommendation;
-      } else if (dt) {
-        dtEl.textContent = `${dt.look_down_angle_deg}° (Aligned)`;
-        dtEl.style.color = "oklch(0.76 0.17 155)";
-        dtEl.title = dt.recommendation;
-      } else {
-        dtEl.textContent = "0.0° (Aligned)";
-        dtEl.style.color = "oklch(0.76 0.17 155)";
-      }
-    }
-
-    // SVG dimensions & padding
-    const W = 920;
-    const H = 215;
-    const padL = 52;
-    const padR = 26;
-    const padT = 18;
-    const padB = 26;
-    const plotW = W - padL - padR;
-    const plotH = H - padT - padB;
-
-    const maxDistKm = Math.max(0.01, pts[pts.length - 1].distance_km);
-    let minElev = Infinity;
-    let maxElev = -Infinity;
-
-    pts.forEach((p) => {
-      minElev = Math.min(minElev, p.terrain_elev_m, p.fresnel_60pct_lower_m);
-      maxElev = Math.max(maxElev, p.effective_terrain_m, p.los_height_m, p.fresnel_60pct_upper_m);
-    });
-    const elevSpan = Math.max(30, maxElev - minElev);
-    const yMin = Math.max(0, minElev - elevSpan * 0.08);
-    const yMax = maxElev + elevSpan * 0.10;
-
-    const xOf = (distKm) => padL + (distKm / maxDistKm) * plotW;
-    const yOf = (elevM) => padT + (1 - (elevM - yMin) / (yMax - yMin)) * plotH;
-
-    // 1. Build polygon for Effective Terrain (Terrain + k=4/3 Earth Curvature Bulge)
-    const effTopCoords = pts.map((p) => `${xOf(p.distance_km).toFixed(1)},${yOf(p.effective_terrain_m).toFixed(1)}`);
-    const effPolyPoints = [
-      `${xOf(0).toFixed(1)},${(padT + plotH).toFixed(1)}`,
-      ...effTopCoords,
-      `${xOf(maxDistKm).toFixed(1)},${(padT + plotH).toFixed(1)}`,
-    ].join(" ");
-
-    // Raw terrain baseline polyline (to visually show the k=4/3 Earth bulge difference)
-    const rawTerrainPoints = pts
-      .map((p) => `${xOf(p.distance_km).toFixed(1)},${yOf(p.terrain_elev_m).toFixed(1)}`)
-      .join(" ");
-
-    // 2. Build 60% First Fresnel Zone Envelope Polygon
-    const fresnelUpper = pts.map((p) => `${xOf(p.distance_km).toFixed(1)},${yOf(p.fresnel_60pct_upper_m).toFixed(1)}`);
-    const fresnelLowerRev = pts
-      .slice()
-      .reverse()
-      .map((p) => `${xOf(p.distance_km).toFixed(1)},${yOf(p.fresnel_60pct_lower_m).toFixed(1)}`);
-    const fresnelTubePolygon = [...fresnelUpper, ...fresnelLowerRev].join(" ");
-
-    const fresnelLowerLine = pts
-      .map((p) => `${xOf(p.distance_km).toFixed(1)},${yOf(p.fresnel_60pct_lower_m).toFixed(1)}`)
-      .join(" ");
-
-    // 3. Direct Line-of-Sight Ray
-    const pStart = pts[0];
-    const pEnd = pts[pts.length - 1];
-    const losStroke = fa.fresnel_60pct_clear
-      ? "oklch(0.78 0.18 155)"
-      : fa.has_line_of_sight
-      ? "oklch(0.80 0.16 80)"
-      : "oklch(0.68 0.19 25)";
-
-    // Horizontal elevation gridlines
-    const gridLines = [];
-    for (let i = 0; i <= 4; i++) {
-      const val = yMin + (i / 4) * (yMax - yMin);
-      const y = yOf(val);
-      gridLines.push(`
-        <line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="oklch(0.22 0.02 155)" stroke-width="0.8" stroke-dasharray="3 3" />
-        <text x="${padL - 6}" y="${(y + 3).toFixed(1)}" text-anchor="end" fill="oklch(0.58 0.02 155)" font-family="monospace" font-size="9.5">${Math.round(val)}m</text>
-      `);
-    }
-
-    // Distance X-axis ticks
-    const distTicks = [];
-    for (let i = 0; i <= 5; i++) {
-      const d = (i / 5) * maxDistKm;
-      const x = xOf(d);
-      distTicks.push(`
-        <line x1="${x.toFixed(1)}" y1="${padT}" x2="${x.toFixed(1)}" y2="${padT + plotH}" stroke="oklch(0.20 0.02 155)" stroke-width="0.6" />
-        <text x="${x.toFixed(1)}" y="${H - 7}" text-anchor="middle" fill="oklch(0.60 0.02 155)" font-family="monospace" font-size="9.5">${formatDist(d)}</text>
-      `);
-    }
-
-    svg.innerHTML = `
-      <rect x="0" y="0" width="${W}" height="${H}" fill="oklch(0.13 0.014 155)" />
-      ${gridLines.join("")}
-      ${distTicks.join("")}
-
-      <!-- 60% First Fresnel Zone Tube -->
-      <polygon
-        points="${fresnelTubePolygon}"
-        fill="oklch(0.76 0.17 155 / 0.13)"
-        stroke="oklch(0.76 0.17 155 / 0.45)"
-        stroke-width="1"
-      />
-      <polyline
-        points="${fresnelLowerLine}"
-        fill="none"
-        stroke="oklch(0.76 0.13 205)"
-        stroke-width="1.2"
-        stroke-dasharray="4 3"
-      />
-
-      <!-- Filled Terrain + k=4/3 Earth Curvature Bulge Polygon -->
-      <polygon
-        points="${effPolyPoints}"
-        fill="oklch(0.24 0.035 155 / 0.85)"
-        stroke="oklch(0.52 0.08 155)"
-        stroke-width="1.6"
-      />
-
-      <!-- Unbulged Raw Terrain Reference Line -->
-      <polyline
-        points="${rawTerrainPoints}"
-        fill="none"
-        stroke="oklch(0.40 0.03 155)"
-        stroke-width="1"
-        stroke-dasharray="2 2"
-      />
-
-      <!-- Direct Line-of-Sight (LOS) Ray -->
-      <line
-        x1="${xOf(pStart.distance_km).toFixed(1)}"
-        y1="${yOf(pStart.los_height_m).toFixed(1)}"
-        x2="${xOf(pEnd.distance_km).toFixed(1)}"
-        y2="${yOf(pEnd.los_height_m).toFixed(1)}"
-        stroke="${losStroke}"
-        stroke-width="2.2"
-      />
-
-      <!-- Source & Target Antenna Masts -->
-      <line
-        x1="${xOf(pStart.distance_km).toFixed(1)}"
-        y1="${yOf(pStart.terrain_elev_m).toFixed(1)}"
-        x2="${xOf(pStart.distance_km).toFixed(1)}"
-        y2="${yOf(pStart.los_height_m).toFixed(1)}"
-        stroke="oklch(0.86 0.17 155)"
-        stroke-width="2.5"
-      />
-      <circle cx="${xOf(pStart.distance_km).toFixed(1)}" cy="${yOf(pStart.los_height_m).toFixed(1)}" r="4" fill="oklch(0.86 0.17 155)" />
-
-      <line
-        x1="${xOf(pEnd.distance_km).toFixed(1)}"
-        y1="${yOf(pEnd.terrain_elev_m).toFixed(1)}"
-        x2="${xOf(pEnd.distance_km).toFixed(1)}"
-        y2="${yOf(pEnd.los_height_m).toFixed(1)}"
-        stroke="oklch(0.80 0.16 80)"
-        stroke-width="2.5"
-      />
-      <circle cx="${xOf(pEnd.distance_km).toFixed(1)}" cy="${yOf(pEnd.los_height_m).toFixed(1)}" r="4" fill="oklch(0.80 0.16 80)" />
-
-      <!-- Interactive Cursor Hover Layer (TASK-1040) -->
-      <g id="fresnel-cursor-layer" pointer-events="none"></g>
-    `;
-
-    // Interactive Hover Tracking on Fresnel Elevation Chart
-    svg.onmousemove = (e) => {
-      const rect = svg.getBoundingClientRect();
-      const mouseSvgX = ((e.clientX - rect.left) / rect.width) * W;
-      const curLayer = qs("#fresnel-cursor-layer");
-      if (!curLayer) return;
-
-      if (mouseSvgX < padL || mouseSvgX > padL + plotW) {
-        curLayer.innerHTML = "";
-        return;
-      }
-      const mouseDistKm = ((mouseSvgX - padL) / plotW) * maxDistKm;
-      let closestPt = pts[0];
-      let minDist = Infinity;
-      pts.forEach((p) => {
-        const diff = Math.abs(p.distance_km - mouseDistKm);
-        if (diff < minDist) {
-          minDist = diff;
-          closestPt = p;
-        }
-      });
-
-      const cx = xOf(closestPt.distance_km);
-      const cyTerrain = yOf(closestPt.effective_terrain_m);
-      const cyLos = yOf(closestPt.los_height_m);
-      const clearRatioPct = (closestPt.clearance_ratio * 100).toFixed(0);
-      const clearSign = closestPt.clearance_m >= 0 ? "+" : "";
-      const clearColor = closestPt.clearance_m >= 0 ? "oklch(0.88 0.16 155)" : "oklch(0.85 0.18 25)";
-
-      curLayer.innerHTML = `
-        <line x1="${cx.toFixed(1)}" y1="${padT}" x2="${cx.toFixed(1)}" y2="${padT + plotH}" stroke="oklch(0.76 0.17 155 / 0.75)" stroke-width="1.2" stroke-dasharray="3 2" />
-        <circle cx="${cx.toFixed(1)}" cy="${cyTerrain.toFixed(1)}" r="4" fill="oklch(0.80 0.16 80)" stroke="oklch(0.12 0.015 155)" stroke-width="1.5" />
-        <circle cx="${cx.toFixed(1)}" cy="${cyLos.toFixed(1)}" r="3.5" fill="oklch(0.76 0.17 155)" stroke="oklch(0.12 0.015 155)" stroke-width="1.5" />
-        <g transform="translate(${Math.min(W - 325, Math.max(padL, cx - 160)).toFixed(1)}, ${padT + 4})">
-          <rect x="0" y="0" width="318" height="17" fill="oklch(0.11 0.014 155 / 0.94)" stroke="oklch(0.76 0.17 155 / 0.6)" stroke-width="0.9" rx="2" />
-          <text x="6" y="12" fill="oklch(0.92 0.015 155)" font-family="monospace" font-size="9" font-weight="600">
-            ${formatDistUnit().toUpperCase()} ${formatDistVal(closestPt.distance_km)} | Terr: ${Math.round(closestPt.terrain_elev_m)}m | Bulge: +${closestPt.earth_bulge_m.toFixed(1)}m | F1: <tspan fill="${clearColor}">${clearSign}${closestPt.clearance_m.toFixed(1)}m (${clearRatioPct}%)</tspan>
-          </text>
-        </g>
-      `;
-    };
-
-    svg.onmouseleave = () => {
-      const curLayer = qs("#fresnel-cursor-layer");
-      if (curLayer) curLayer.innerHTML = "";
-    };
+    fcMod.renderDowntiltReadout(lb, qs);
+    fcMod.renderFresnelProfileSvg(svg, pts, fa, { qs, formatDist, formatDistVal, formatDistUnit });
   }
 
   // ==========================================================================
@@ -5469,296 +3018,74 @@
   }
 
   function renderSelectedSiteBar() {
+    const mod = globalThis.MeshScoutModules && globalThis.MeshScoutModules.modalsTabs;
     const site = state.sites.find((s) => s.site_id === state.selectedSiteId);
-    if (!site) {
-      const idEl = qs("#sel-site-id");
-      const nameEl = qs("#sel-site-name");
-      const metaEl = qs("#sel-site-meta");
-      const targetLabel = qs("#solar-target-label");
-      const selWhatIfBtn = qs("#sel-whatif-btn");
-      const selLandownerBtn = qs("#sel-landowner-brief-btn");
-      const selSolarBtn = qs("#sel-solar-sizing-btn");
-      if (idEl) idEl.textContent = "--";
-      if (nameEl) nameEl.textContent = "NO SITE SELECTED — Click any site or tower on map to inspect RF link profile";
-      if (metaEl) metaEl.textContent = "--";
-      if (targetLabel) targetLabel.textContent = "Target: None";
-      if (selWhatIfBtn) {
-        selWhatIfBtn.removeAttribute("data-site-id");
-        selWhatIfBtn.classList.remove("active");
-        selWhatIfBtn.textContent = "[+ What-If]";
-      }
-      if (selLandownerBtn) selLandownerBtn.removeAttribute("data-site-id");
-      if (selSolarBtn) selSolarBtn.removeAttribute("data-site-id");
-      return;
-    }
-    const fccLink = site.site_id.startsWith("ASR_")
-      ? ` <a href="https://wireless2.fcc.gov/UlsApp/AsrSearch/asrRegistration.jsp?regKey=${escapeHtml(site.site_id.replace(/^ASR_/, ''))}" target="_blank" rel="noopener" style="font-size:10px;color:var(--accent-cyan);margin-left:6px;" title="Verify live registration filing on FCC ASR Database">[FCC ASR ↗]</a>`
-      : "";
-    qs("#sel-site-id").innerHTML = `${escapeHtml(site.site_id)}${fccLink}`;
-    qs("#sel-site-name").textContent = site.name;
-    qs("#sel-site-meta").textContent = `${site.site_type} | ${site.elevation_m}m ASL + ${site.mast_height_m}m AGL | Score: ${Number(site.composite_score).toFixed(1)} | Status: ${site.status.toUpperCase()}`;
-    const targetLabel = qs("#solar-target-label");
-    if (targetLabel) {
-      targetLabel.textContent = `Target: ${site.site_id} (${site.name})`;
-    }
-    const selWhatIfBtn = qs("#sel-whatif-btn");
-    if (selWhatIfBtn) {
-      selWhatIfBtn.setAttribute("data-site-id", site.site_id);
-      const inWhatIf = state.whatIfSiteIds.includes(site.site_id);
-      selWhatIfBtn.classList.toggle("active", inWhatIf);
-      selWhatIfBtn.textContent = inWhatIf ? "[✓ In What-If]" : "[+ What-If]";
-    }
-    const selLandownerBtn = qs("#sel-landowner-brief-btn");
-    if (selLandownerBtn) {
-      selLandownerBtn.setAttribute("data-site-id", site.site_id);
-    }
-    const selSolarBtn = qs("#sel-solar-sizing-btn");
-    if (selSolarBtn) {
-      selSolarBtn.setAttribute("data-site-id", site.site_id);
-    }
+    mod.renderSelectedSiteBarDom(site, state.whatIfSiteIds, escapeHtml, qs);
   }
 
   function renderHomeReachTab() {
-    const rep = state.homeReach;
-    if (!rep) return;
-
-    qs("#kpi-active-reach").textContent = String(rep.reachable_active_count);
-    qs("#kpi-candidate-reach").textContent = String(rep.reachable_candidate_count);
-
-    const topTower = rep.ranked_towers && rep.ranked_towers.length ? rep.ranked_towers[0] : null;
-    if (topTower && rep.best_azimuth_deg != null) {
-      qs("#compass-headline").textContent = `POINT ANTENNA: ${rep.best_azimuth_deg.toFixed(0)}° ${rep.best_cardinal_direction} → ${topTower.name}`;
-      const topReach = getReachabilityMeta(topTower.reachability_state);
-      const hasTopDir = topTower.downlink_margin_db != null || topTower.uplink_margin_db != null;
-      const marginSummary = hasTopDir
-        ? `DL ${formatSignedDb(topTower.downlink_margin_db)} / UL ${formatSignedDb(topTower.uplink_margin_db)}`
-        : `Margin: ${formatSignedDb(topTower.link_margin_db)}`;
-      qs("#compass-subline").textContent = `Dist: ${formatDist(topTower.distance_km)} | ${marginSummary}${topReach ? " | " + topReach.label : ""} | RX: ${topTower.rx_power_dbm.toFixed(1)} dBm`;
-      const needle = qs("#compass-needle-group");
-      if (needle) {
-        needle.setAttribute("transform", `rotate(${rep.best_azimuth_deg} 40 40)`);
-      }
-    } else {
-      qs("#compass-headline").textContent = "NO CLEAR LINE-OF-SIGHT TOWER IN RANGE";
-      qs("#compass-subline").textContent = "Increase Home Antenna Height AGL or switch to MeshCore Narrow.";
-    }
-
-    const tbody = qs("#home-reach-tbody");
-    if (!tbody) return;
-
-    tbody.innerHTML = (rep.ranked_towers || [])
-      .map((t) => {
-        const isSel = t.site_id === state.selectedSiteId;
-        const marginClass =
-          t.link_margin_db >= 10
-            ? "color:oklch(0.76 0.17 155)"
-            : t.link_margin_db >= 0
-            ? "color:oklch(0.80 0.16 80)"
-            : "color:oklch(0.68 0.19 25)";
-        const reachBadgeHtml = renderReachabilityBadgeHtml(t.reachability_state);
-        const hasDir = t.downlink_margin_db != null || t.uplink_margin_db != null;
-        const dirMarginsHtml = hasDir
-          ? `<div class="dir-margin-pair"><span title="Downlink (Tower -> Client)">DL ${formatSignedDb(t.downlink_margin_db)}</span><span class="dir-sep">/</span><span title="Uplink (Client -> Tower)">UL ${formatSignedDb(t.uplink_margin_db)}</span></div>`
-          : "";
-        return `
-          <tr class="${isSel ? "selected-row" : ""}" data-site-id="${escapeHtml(t.site_id)}">
-            <td>#${t.recommended_rank}</td>
-            <td>
-              <strong>${escapeHtml(t.name)}</strong><br/>
-              <span class="status-pill status-${escapeHtml(t.status)}">${escapeHtml(t.status)}</span>
-              ${reachBadgeHtml}
-              <small style="color:var(--text-muted)">${escapeHtml(t.site_id)}</small>
-            </td>
-            <td>${t.azimuth_deg.toFixed(0)}° ${escapeHtml(t.cardinal_direction)}</td>
-            <td>${formatDist(t.distance_km)}</td>
-            <td style="${marginClass};font-weight:700;">
-              ${formatSignedDb(t.link_margin_db)}
-              ${dirMarginsHtml}
-            </td>
-            <td>
-              <div class="table-actions-cell">
-                <button type="button" class="brutal-btn btn-xs whatif-toggle-btn ${state.whatIfSiteIds.includes(t.site_id) ? "active" : ""}" data-site-id="${escapeHtml(t.site_id)}">
-                  ${state.whatIfSiteIds.includes(t.site_id) ? "[✓ In What-If]" : "[+ What-If]"}
-                </button>
-                <button type="button" class="brutal-btn btn-xs inspect-link-btn" data-site-id="${escapeHtml(t.site_id)}">Inspect Link</button>
-                <button type="button" class="brutal-btn btn-xs btn-accent pitch-sheet-btn" data-site-id="${escapeHtml(t.site_id)}">Pitch Sheet</button>
-                <button type="button" class="brutal-btn btn-xs survey-dossier-btn" data-site-id="${escapeHtml(t.site_id)}" title="1-Page Technical RF Link Survey">Survey</button>
-              </div>
-            </td>
-          </tr>
-        `;
-      })
-      .join("");
-
-    tbody.querySelectorAll(".inspect-link-btn").forEach((btn) => {
-      btn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        handleSiteClick(btn.getAttribute("data-site-id"));
-      });
-    });
-
-    tbody.querySelectorAll(".pitch-sheet-btn").forEach((btn) => {
-      btn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        openPitchSheet(btn.getAttribute("data-site-id"));
-      });
-    });
-
-    tbody.querySelectorAll(".survey-dossier-btn").forEach((btn) => {
-      btn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        openLinkSurvey("HOME", btn.getAttribute("data-site-id"));
-      });
-    });
-
-    tbody.querySelectorAll("tr[data-site-id]").forEach((row) => {
-      row.addEventListener("click", () => {
-        handleSiteClick(row.getAttribute("data-site-id"));
-      });
+    const mod = globalThis.MeshScoutModules && globalThis.MeshScoutModules.modalsTabs;
+    mod.renderHomeReachTabDom(state.homeReach, {
+      qs,
+      escapeHtml,
+      formatDist,
+      formatSignedDb,
+      getReachabilityMeta,
+      renderReachabilityBadgeHtml,
+      selectedSiteId: state.selectedSiteId,
+      whatIfSiteIds: state.whatIfSiteIds,
+      onSiteClick: handleSiteClick,
+      onOpenPitchSheet: openPitchSheet,
+      onOpenLinkSurvey: openLinkSurvey,
     });
   }
 
-  const renderHomeCheckTab = renderHomeReachTab;
-
   function renderOptimizerTab() {
-    const opt = state.optimization;
-    const banner = qs("#optimizer-summary-banner");
-    const tbody = qs("#optimizer-tbody");
-    if (!opt || !tbody) return;
-
-    const covPct = (opt.achieved_weighted_coverage_fraction * 100).toFixed(1);
-    const targetPct = (opt.target_coverage_threshold * 100).toFixed(0);
-    const countyVal = qs("#county-select")?.value || (state.preferences.last_region || "vt_chittenden").replace(/^vt_/, "").replace(/_/g, " ");
-    const regionLabel = countyVal.toUpperCase();
-    const badge = qs("#opt-basin-badge");
-    if (badge) badge.textContent = `BASIN: ${regionLabel}`;
-
-    banner.textContent = `[${regionLabel}] Achieved ${covPct}% Basin Coverage (Target: ${targetPct}%) across ${opt.selected_repeaters.length} repeater(s) | Active On-Air: ${opt.active_on_air_count}`;
-
-    tbody.innerHTML = (opt.selected_repeaters || [])
-      .map((step) => {
-        const cumPct = (step.cumulative_weighted_coverage_fraction * 100).toFixed(1);
-        return `
-          <tr data-site-id="${escapeHtml(step.site_id)}">
-            <td><strong>#${step.step}</strong></td>
-            <td>
-              <strong>${escapeHtml(step.name)}</strong><br/>
-              <small style="color:var(--text-muted)">${escapeHtml(step.site_id)} (${Math.round(step.elevation_m)}m)</small>
-            </td>
-            <td><span class="status-pill status-${escapeHtml(step.status)}">${escapeHtml(step.status)}</span></td>
-            <td><strong>${cumPct}%</strong> (+${step.newly_covered_targets} pts)</td>
-            <td>${Number(step.viability_score).toFixed(1)} / ${escapeHtml(step.desense_risk)}</td>
-            <td>
-              <div class="table-actions-cell">
-                <button type="button" class="brutal-btn btn-xs whatif-toggle-btn ${state.whatIfSiteIds.includes(step.site_id) ? "active" : ""}" data-site-id="${escapeHtml(step.site_id)}">
-                  ${state.whatIfSiteIds.includes(step.site_id) ? "[✓ In What-If]" : "[+ What-If]"}
-                </button>
-                <button type="button" class="brutal-btn btn-xs btn-accent opt-pitch-btn" data-site-id="${escapeHtml(step.site_id)}">Pitch</button>
-              </div>
-            </td>
-          </tr>
-        `;
-      })
-      .join("");
-
-    tbody.querySelectorAll("tr[data-site-id]").forEach((row) => {
-      row.addEventListener("click", () => {
-        handleSiteClick(row.getAttribute("data-site-id"));
-      });
-    });
-
-    tbody.querySelectorAll(".opt-pitch-btn").forEach((btn) => {
-      btn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        openPitchSheet(btn.getAttribute("data-site-id"));
-      });
+    const mod = globalThis.MeshScoutModules && globalThis.MeshScoutModules.modalsTabs;
+    const regionLabel = state.preferences.last_region === "vt_chittenden" ? "CHITTENDEN CO." : state.preferences.last_region;
+    mod.renderOptimizerTabDom(state.optimization, regionLabel, {
+      qs,
+      escapeHtml,
+      whatIfSiteIds: state.whatIfSiteIds,
+      onSiteClick: handleSiteClick,
+      onOpenPitchSheet: openPitchSheet,
+      onCenterMap: centerMapOn,
     });
   }
 
   function renderRegistryTab() {
-    const container = qs("#registry-list-container");
-    if (!container) return;
-
-    const searchVal = (qs("#registry-search-input")?.value || "").trim().toLowerCase();
-    const statusFilter = (qs("#filter-status-select") || qs("#registry-status-filter"))?.value || "all";
-
+    const listEl = qs("#registry-list");
+    if (!listEl) return;
+    const mod = globalThis.MeshScoutModules && globalThis.MeshScoutModules.modalsTabs;
+    const query = (qs("#registry-search").value || "").trim().toLowerCase();
     const filtered = state.sites.filter((s) => {
-      if (statusFilter !== "all" && s.status !== statusFilter) return false;
-      if (!searchVal) return true;
-      const hay = `${s.site_id} ${s.name} ${s.site_type} ${s.notes || ""}`.toLowerCase();
-      return hay.includes(searchVal);
+      if (!query) return true;
+      return s.site_id.toLowerCase().includes(query) || s.name.toLowerCase().includes(query) || (s.county || "").toLowerCase().includes(query);
     });
+    qs("#registry-count").textContent = `${filtered.length} Sites`;
+    const isBackhaul = state.linkMode === "backhaul";
+    listEl.innerHTML = filtered.map((s) => mod.buildRegistryCardHtml(s, {
+      escapeHtml,
+      selectedSiteId: state.selectedSiteId,
+      whatIfSiteIds: state.whatIfSiteIds,
+      dismantledLabel: "[DISMANTLED]",
+      chainBtnClass: isBackhaul ? "btn-add-chain corridor-chain-btn" : "btn-add-chain corridor-chain-btn hidden",
+    })).join("");
 
-    container.innerHTML = filtered
-      .map((s) => {
-        return `
-          <div class="registry-card" data-site-id="${escapeHtml(s.site_id)}">
-            <div class="registry-card-top">
-              <div>
-                <span class="site-tag">${escapeHtml(s.site_id)}</span>
-                <strong>${escapeHtml(s.name)}</strong>
-                ${s.site_id.startsWith("ASR_") ? `<a href="https://wireless2.fcc.gov/UlsApp/AsrSearch/asrRegistration.jsp?regKey=${escapeHtml(s.site_id.replace(/^ASR_/, ''))}" target="_blank" rel="noopener" style="font-size:10px;color:var(--accent-cyan);margin-left:6px;" title="Verify live registration filing on FCC ASR Database">[FCC ASR ↗]</a>` : ""}
-                ${s.source_url && /^https?:\/\//i.test(s.source_url) ? `<a href="${escapeHtml(s.source_url)}" target="_blank" rel="noopener noreferrer" style="font-size:10px;color:var(--accent-cyan);margin-left:6px;" title="Source link">[Source ↗]</a>` : ""}
-              </div>
-              <span class="status-pill status-${escapeHtml(s.status)}">${s.status === "dismantled" ? "[DISMANTLED]" : escapeHtml(s.status)}</span>
-            </div>
-            <div style="font-size:10px;color:var(--text-muted);">
-              Type: ${escapeHtml(s.site_type)} | Elev: ${s.elevation_m}m ASL | Score: ${Number(s.composite_score != null ? s.composite_score : 50).toFixed(1)} | Desense: ${escapeHtml(s.desense_risk || "NONE").toUpperCase()}
-              ${s.requires_cavity_filter ? " | <strong>[CAVITY FILTER REQ]</strong>" : ""}
-            </div>
-            <div class="registry-card-controls">
-              <select class="brutal-select reg-status-select" data-site-id="${escapeHtml(s.site_id)}">
-                <option value="candidate" ${s.status === "candidate" ? "selected" : ""}>candidate</option>
-                <option value="testing" ${s.status === "testing" ? "selected" : ""}>testing</option>
-                <option value="active_on_air" ${s.status === "active_on_air" ? "selected" : ""}>active_on_air</option>
-                <option value="blocked" ${s.status === "blocked" ? "selected" : ""}>blocked</option>
-                <option value="dismantled" ${s.status === "dismantled" ? "selected" : ""}>dismantled</option>
-              </select>
-              <input
-                type="text"
-                class="brutal-input reg-notes-input"
-                data-site-id="${escapeHtml(s.site_id)}"
-                value="${escapeHtml(s.notes || "")}"
-                placeholder="Operator field notes..."
-              />
-              <div class="table-actions-cell">
-                <button type="button" class="brutal-btn btn-xs whatif-toggle-btn ${state.whatIfSiteIds.includes(s.site_id) ? "active" : ""}" data-site-id="${escapeHtml(s.site_id)}">
-                  ${state.whatIfSiteIds.includes(s.site_id) ? "[✓ In What-If]" : "[+ What-If]"}
-                </button>
-                <button type="button" class="brutal-btn btn-xs corridor-chain-btn" data-site-id="${escapeHtml(s.site_id)}" title="Add to Multi-Hop Corridor">
-                  [🔗 + Chain]
-                </button>
-                <button type="button" class="brutal-btn btn-xs btn-primary reg-save-btn" data-site-id="${escapeHtml(s.site_id)}">
-                  Save
-                </button>
-              </div>
-            </div>
-          </div>
-        `;
-      })
-      .join("");
-
-    container.querySelectorAll(".corridor-chain-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const sid = btn.getAttribute("data-site-id");
-        addSiteToCorridor(sid);
+    listEl.querySelectorAll(".registry-card").forEach((card) => {
+      const siteId = card.dataset.siteId;
+      card.addEventListener("click", (e) => {
+        if (e.target.tagName === "BUTTON") return;
+        handleSiteClick(siteId);
       });
-    });
-
-    container.querySelectorAll(".reg-save-btn").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const sid = btn.getAttribute("data-site-id");
-        const card = btn.closest(".registry-card");
-        const statusSel = card.querySelector(".reg-status-select");
-        const notesInp = card.querySelector(".reg-notes-input");
-        await updateSiteStatusInDb(sid, statusSel.value, notesInp.value);
-      });
+      card.querySelector(".btn-inspect")?.addEventListener("click", () => selectSiteAndInspectLink(siteId));
+      card.querySelector(".btn-whatif")?.addEventListener("click", () => toggleWhatIfSite(siteId));
+      card.querySelector(".btn-add-chain")?.addEventListener("click", () => addSiteToCorridor(siteId));
+      card.querySelector(".btn-pitch")?.addEventListener("click", () => openPitchSheet(siteId));
+      card.querySelector(".btn-survey")?.addEventListener("click", () => openLinkSurvey(state.preferences.home_name, siteId));
     });
   }
 
-  // ==========================================================================
-  // CORE WORKFLOW ACTIONS
-  // ==========================================================================
   function populateBackhaulDropdowns() {
     const selA = qs("#backhaul-node-a");
     const selB = qs("#backhaul-node-b");
@@ -6034,17 +3361,17 @@
     if (btnA) {
       const isPickA = state.backhaulPickTarget === "A";
       btnA.classList.toggle("active-picking", isPickA);
-      btnA.textContent = isPickA ? "🎯 Picking A..." : "🎯 Map Pick";
+      btnA.textContent = isPickA ? "Picking A..." : "Map Pick";
     }
     if (btnB) {
       const isPickB = state.backhaulPickTarget === "B";
       btnB.classList.toggle("active-picking", isPickB);
-      btnB.textContent = isPickB ? "🎯 Picking B..." : "🎯 Map Pick";
+      btnB.textContent = isPickB ? "Picking B..." : "Map Pick";
     }
     if (btnChain) {
       const isPickChain = state.backhaulPickTarget === "chain";
       btnChain.classList.toggle("active-picking", isPickChain);
-      btnChain.textContent = isPickChain ? "🎯 Adding to Chain... (Done)" : "🎯 Pick on Map";
+      btnChain.textContent = isPickChain ? "Adding to Chain... (Done)" : "Pick on Map";
     }
 
     if (ind) {
@@ -6227,8 +3554,6 @@
     renderHomeReachTab();
     if (state.selectedSiteId) {
       fetchAdvisorRoleAirtime(state.selectedSiteId);
-    } else {
-      fetchAdvisorRoleAirtime("HOME");
     }
   }
 
@@ -6237,7 +3562,7 @@
     const maxRep = parseInt(qs("#opt-max-repeaters")?.value || "5", 10);
     const countyVal = qs("#county-select")?.value;
     const activeRegion = countyVal ? `vt_${countyVal.toLowerCase().replace(/ /g, "_")}` : (state.preferences.last_region || "vt_chittenden");
-    const data = await apiJson("/api/optimize", {
+    const data = await withStageProgress(["Sampling terrain", "Evaluating ITM links", "Solving set-cover"], () => apiJson("/api/optimize", {
       method: "POST",
       body: JSON.stringify({
         region: activeRegion,
@@ -6248,7 +3573,7 @@
         season_profile: state.preferences.season_profile,
         include_civic_towers: qs("#opt-include-civic-towers")?.checked ?? true,
       }),
-    });
+    }));
     state.optimization = data;
     renderOptimizerTab();
   }
@@ -6306,7 +3631,7 @@
 
     body.innerHTML = `
       <div style="padding: 24px; text-align: center; color: var(--text-secondary); font-family: var(--font-mono);">
-        <div style="font-size: 14px; margin-bottom: 8px;">⏳ COMPILING LANDOWNER HOST BRIEF &amp; EQUIPMENT MOU...</div>
+        <div style="font-size: 14px; margin-bottom: 8px;">${renderIcon("document", { size: 14 })} COMPILING LANDOWNER HOST BRIEF &amp; EQUIPMENT MOU...</div>
         <div style="font-size: 11px; color: var(--text-muted);">Generating site footprint, RF safety specifications, and legal indemnity agreement...</div>
       </div>
     `;
@@ -6371,114 +3696,36 @@
   }
 
   function renderSolarAutonomyComparisonHtml(targetName, siteId, life, lto) {
-    const lifeVerdict = life && life.survived_winter_streak
-      ? `<span style="color:var(--accent-emerald);font-weight:bold;">[PASS: WINTER SURVIVAL VERDICT - AUTONOMOUS]</span>`
-      : `<span style="color:var(--accent-danger);font-weight:bold;">[FAIL: BROWNOUT RISK IN WINTER FREEZE]</span>`;
-
-    const ltoVerdict = lto && lto.survived_winter_streak
-      ? `<span style="color:var(--accent-emerald);font-weight:bold;">[PASS: WINTER SURVIVAL VERDICT - AUTONOMOUS]</span>`
-      : `<span style="color:var(--accent-danger);font-weight:bold;">[FAIL: BROWNOUT RISK IN WINTER FREEZE]</span>`;
-
-    return `
-      <div style="margin-bottom: 12px; font-family: var(--font-mono); font-size: 11px; color: var(--text-secondary);">
-        Site: <strong>${escapeHtml(targetName)}</strong> [<code>${escapeHtml(siteId || "CUSTOM")}</code>] // 30-Day December Solstice Simulation
-      </div>
-      <div class="solar-comparison-grid">
-        <!-- LIFEPO4 CHEMISTRY CARD -->
-        <div class="solar-chem-card">
-          <div style="display:flex; justify-content:space-between; align-items:center;">
-            <span class="chem-badge-lifepo4">LiFePO4 // Standard Field Chemistry</span>
-            <span style="font-size:10px; color:var(--text-muted); font-family:var(--font-mono);">3.2V NOMINAL</span>
-          </div>
-
-          <div style="border-left: 2px solid var(--accent-amber); padding-left: 8px; margin: 4px 0;">
-            <div style="font-size: 10px; color: var(--text-muted); text-transform: uppercase;">Cold Charging Lockout Threshold</div>
-            <div style="font-weight: 700; color: var(--accent-amber); font-family: var(--font-mono); font-size: 12px;">
-              0°C (32°F) — BMS Cutoff Lockout
-            </div>
-            <div style="font-size: 10px; color: var(--text-secondary); margin-top: 2px;">
-              Lithium plating risk below 0°C. Charge current strictly gated until pack warms.
-            </div>
-          </div>
-
-          <div style="border-left: 2px solid var(--border-accent); padding-left: 8px; margin: 4px 0;">
-            <div style="font-size: 10px; color: var(--text-muted); text-transform: uppercase;">Winter Survival Verdict</div>
-            <div style="font-size: 11px; font-family: var(--font-mono);">${lifeVerdict}</div>
-          </div>
-
-          <div style="background: var(--bg-canvas); border: 1px solid var(--border-subtle); padding: 8px; font-family: var(--font-mono); font-size: 11px;">
-            <div style="color: var(--accent-emerald); font-weight: bold; margin-bottom: 6px;">[SIZING RECOMMENDATIONS]</div>
-            <div style="display: flex; justify-content: space-between; margin-bottom: 3px;">
-              <span>Recommended Panel (W):</span>
-              <strong>${life ? Math.round(life.recommended_panel_watts) + " W" : "--"}</strong>
-            </div>
-            <div style="display: flex; justify-content: space-between; margin-bottom: 3px;">
-              <span>Recommended Battery (Wh):</span>
-              <strong>${life ? Math.round(life.recommended_battery_wh) + " Wh" : "--"}</strong>
-            </div>
-            <div style="display: flex; justify-content: space-between; margin-bottom: 3px;">
-              <span>Min State of Charge:</span>
-              <span>${life ? Number(life.min_state_of_charge_pct).toFixed(1) + "%" : "--"}</span>
-            </div>
-            <div style="display: flex; justify-content: space-between; margin-bottom: 3px;">
-              <span>Brownout Hours:</span>
-              <span>${life ? Number(life.brownout_hours).toFixed(0) + " hrs" : "--"}</span>
-            </div>
-            <div style="display: flex; justify-content: space-between;">
-              <span>Cloudy Streak Tolerated:</span>
-              <span>${life ? life.max_cloudy_streak_days_tolerated + " days" : "--"}</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- LTO CHEMISTRY CARD -->
-        <div class="solar-chem-card">
-          <div style="display:flex; justify-content:space-between; align-items:center;">
-            <span class="chem-badge-lto">LTO (Lithium Titanate) // High-Latitude Extreme</span>
-            <span style="font-size:10px; color:var(--text-muted); font-family:var(--font-mono);">2.4V NOMINAL</span>
-          </div>
-
-          <div style="border-left: 2px solid var(--accent-emerald); padding-left: 8px; margin: 4px 0;">
-            <div style="font-size: 10px; color: var(--text-muted); text-transform: uppercase;">Cold Charging Lockout Threshold</div>
-            <div style="font-weight: 700; color: var(--accent-emerald); font-family: var(--font-mono); font-size: 12px;">
-              -30°C (-22°F) — Sub-Zero Capable
-            </div>
-            <div style="font-size: 10px; color: var(--text-secondary); margin-top: 2px;">
-              Zero dendrite risk down to -30°C. Charges autonomously in Vermont ridge blizzards.
-            </div>
-          </div>
-
-          <div style="border-left: 2px solid var(--border-accent); padding-left: 8px; margin: 4px 0;">
-            <div style="font-size: 10px; color: var(--text-muted); text-transform: uppercase;">Winter Survival Verdict</div>
-            <div style="font-size: 11px; font-family: var(--font-mono);">${ltoVerdict}</div>
-          </div>
-
-          <div style="background: var(--bg-canvas); border: 1px solid var(--border-subtle); padding: 8px; font-family: var(--font-mono); font-size: 11px;">
-            <div style="color: var(--accent-emerald); font-weight: bold; margin-bottom: 6px;">[SIZING RECOMMENDATIONS]</div>
-            <div style="display: flex; justify-content: space-between; margin-bottom: 3px;">
-              <span>Recommended Panel (W):</span>
-              <strong>${lto ? Math.round(lto.recommended_panel_watts) + " W" : "--"}</strong>
-            </div>
-            <div style="display: flex; justify-content: space-between; margin-bottom: 3px;">
-              <span>Recommended Battery (Wh):</span>
-              <strong>${lto ? Math.round(lto.recommended_battery_wh) + " Wh" : "--"}</strong>
-            </div>
-            <div style="display: flex; justify-content: space-between; margin-bottom: 3px;">
-              <span>Min State of Charge:</span>
-              <span>${lto ? Number(lto.min_state_of_charge_pct).toFixed(1) + "%" : "--"}</span>
-            </div>
-            <div style="display: flex; justify-content: space-between; margin-bottom: 3px;">
-              <span>Brownout Hours:</span>
-              <span>${lto ? Number(lto.brownout_hours).toFixed(0) + " hrs" : "--"}</span>
-            </div>
-            <div style="display: flex; justify-content: space-between;">
-              <span>Cloudy Streak Tolerated:</span>
-              <span>${lto ? lto.max_cloudy_streak_days_tolerated + " days" : "--"}</span>
-            </div>
-          </div>
-        </div>
-      </div>
-    `;
+    const mod = globalThis.MeshScoutModules && globalThis.MeshScoutModules.modalsTabs;
+    const labels = {
+      lockoutHeading: "Cold Charging Lockout Threshold",
+      verdictHeading: "Winter Survival Verdict",
+      panelLabel: "Recommended Panel (W)",
+      batteryLabel: "Recommended Battery (Wh)",
+    };
+    const lifeCard = mod.renderSolarChemistryCardHtml({
+      report: life,
+      badgeClass: "chem-badge-lifepo4",
+      title: "LiFePO4 // Standard Field Chemistry",
+      nominalVoltage: "3.2V NOMINAL",
+      accentVar: "var(--accent-amber)",
+      lockoutThreshold: "0°C (32°F) — BMS Cutoff Lockout",
+      lockoutDetail: "Lithium plating risk below 0°C. Charge current strictly gated until pack warms.",
+    }, labels, escapeHtml);
+    const ltoCard = mod.renderSolarChemistryCardHtml({
+      report: lto,
+      badgeClass: "chem-badge-lto",
+      title: "LTO (Lithium Titanate) // Alpine Extreme",
+      nominalVoltage: "2.4V NOMINAL",
+      accentVar: "var(--accent-emerald)",
+      lockoutThreshold: "-30°C (-22°F) — Active Sub-Zero Charge",
+      lockoutDetail: "Zero lithium plating at winter summit temperatures. Ideal for alpine relay stations.",
+    }, labels, escapeHtml);
+    return (
+      `<div style="margin-bottom: 12px; font-family: var(--font-mono); font-size: 11px; color: var(--text-secondary);">` +
+      `Site: <strong>${escapeHtml(targetName)}</strong> [<code>${escapeHtml(siteId || "CUSTOM")}</code>] // 30-Day December Solstice Simulation</div>` +
+      `<div class="solar-comparison-grid">${lifeCard}${ltoCard}</div>`
+    );
   }
 
   async function openSolarModal(siteId, siteObj) {
@@ -6488,7 +3735,7 @@
 
     body.innerHTML = `
       <div style="padding: 24px; text-align: center; color: var(--text-secondary); font-family: var(--font-mono);">
-        <div style="font-size: 14px; margin-bottom: 8px;">☀️ SIMULATING SUB-ZERO WINTER SOLAR &amp; BATTERY AUTONOMY...</div>
+        <div style="font-size: 14px; margin-bottom: 8px;">${renderIcon("solar", { size: 14 })} SIMULATING SUB-ZERO WINTER SOLAR &amp; BATTERY AUTONOMY...</div>
         <div style="font-size: 11px; color: var(--text-muted);">Modeling 30-day December solstice conditions with 5-day freezing snow storm streak...</div>
       </div>
     `;
@@ -6831,123 +4078,46 @@
   }
 
   function renderSolarReport(rep) {
-    if (!rep) return;
-    const banner = qs("#solar-summary-banner");
-    if (rep.survived_winter_streak) {
-      banner.className = "survival-banner survival-banner-survived";
-      banner.textContent = `SURVIVED WINTER STREAK // 100% Autonomy (0.0 hrs Brownout across 30 days)`;
-    } else {
-      banner.className = "survival-banner survival-banner-brownout";
-      banner.textContent = `BROWNOUT DETECTED // ${rep.brownout_hours.toFixed(1)} hrs Unpowered During Severe Cold Streak`;
-    }
-
-    qs("#solar-kpi-min-soc").textContent = `${rep.min_state_of_charge_pct.toFixed(1)} %`;
-    qs("#solar-kpi-brownout").textContent = `${rep.brownout_hours.toFixed(1)} h`;
-    qs("#solar-kpi-gen").textContent = `${rep.total_generation_wh.toFixed(1)} Wh`;
-    qs("#solar-kpi-streak").textContent = `${rep.max_cloudy_streak_days_tolerated} days`;
-
-    qs("#solar-rec-panel").textContent = `${rep.recommended_panel_watts} W`;
-    qs("#solar-rec-battery").textContent = `${rep.recommended_battery_wh} Wh`;
-
-    const tbody = qs("#solar-timeline-tbody");
-    if (tbody && rep.daily_timeline) {
-      tbody.innerHTML = rep.daily_timeline
-        .map((step) => {
-          const statusCol = step.brownout_occurred
-            ? `<span style="color:var(--accent-danger);font-weight:700;">BROWNOUT</span>`
-            : `<span style="color:var(--accent-emerald);">OK</span>`;
-          return `
-            <tr>
-              <td>D${step.day_index}</td>
-              <td>${escapeHtml(step.date_label)}</td>
-              <td>${step.temp_c.toFixed(0)}&deg;C</td>
-              <td>${step.cloud_cover_pct.toFixed(0)}%</td>
-              <td>+${step.generation_wh.toFixed(1)} Wh</td>
-              <td><strong>${step.state_of_charge_pct.toFixed(0)}%</strong></td>
-              <td>${statusCol}</td>
-            </tr>
-          `;
-        })
-        .join("");
-    }
+    const mod = globalThis.MeshScoutModules && globalThis.MeshScoutModules.modalsTabs;
+    mod.renderSolarReportDom(rep, escapeHtml, qs);
   }
 
   async function loadRoute15Sample() {
     try {
-      const resp = await apiJson("/api/telemetry/sample");
-      const textarea = qs("#wardrive-log-input");
-      if (textarea && resp.sample) {
-        textarea.value = resp.sample;
-      }
-      const sel = qs("#wardrive-tx-select");
-      if (sel) {
-        sel.value = "VT-MANS-01";
-      }
+      const data = await apiJson("/api/calibrate/sample-route15");
+      qs("#calib-csv").value = data.sample_csv;
     } catch (err) {
-      alert(`Failed to load sample: ${err.message}`);
+      alert(`Sample Load Error: ${err.message}`);
     }
   }
 
   async function runWardriveCalibration() {
-    const rawLog = qs("#wardrive-log-input")?.value.trim();
-    if (!rawLog) {
-      alert("Please paste a wardrive log or click 'Load Route 15 Sample'.");
-      return;
-    }
-    const txId = qs("#wardrive-tx-select")?.value || "VT-MANS-01";
-
+    const btn = qs("#btn-run-calibration");
+    btn.disabled = true;
+    btn.textContent = "CALIBRATING...";
     try {
-      const data = await apiJson("/api/telemetry/calibrate", {
+      const rep = await apiJson("/api/calibrate/wardrive", {
         method: "POST",
         body: JSON.stringify({
-          raw_log: rawLog,
-          format_hint: "auto",
-          transmitter_site_id: txId,
+          csv_text: qs("#calib-csv").value,
+          tx_site_id: qs("#calib-tx").value,
+          hardware_preset: state.preferences.hardware_preset,
+          protocol_profile: state.preferences.protocol_profile,
         }),
       });
-
-      renderCalibrationReport(data.calibration);
+      renderCalibrationReport(rep);
     } catch (err) {
-      alert(`Calibration failed: ${err.message}`);
+      alert(`Calibration Error: ${err.message}`);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "RUN CALIBRATION FIT";
     }
   }
 
   function renderCalibrationReport(calib) {
-    if (!calib) return;
-    const banner = qs("#calibration-summary-banner");
-    banner.textContent = `CALIBRATION COMPLETE // ${calib.matched_packets_count} Packets Matched | Bias: ${calib.mean_error_db >= 0 ? "+" : ""}${calib.mean_error_db.toFixed(2)} dB | RMSE: ${calib.rmse_db.toFixed(2)} dB`;
-
-    qs("#calib-kpi-count").textContent = String(calib.matched_packets_count);
-    qs("#calib-kpi-bias").textContent = `${calib.mean_error_db >= 0 ? "+" : ""}${calib.mean_error_db.toFixed(1)} dB`;
-    qs("#calib-kpi-rmse").textContent = `${calib.rmse_db.toFixed(1)} dB`;
-    qs("#calib-kpi-canopy").textContent = `+${calib.recommended_canopy_adjustment_db.toFixed(1)} dB`;
-
-    const tbody = qs("#calib-matches-tbody");
-    if (tbody && calib.matches) {
-      tbody.innerHTML = calib.matches
-        .map((m) => {
-          const losBadge = m.has_line_of_sight
-            ? `<span style="color:var(--accent-emerald);">LOS</span>`
-            : `<span style="color:var(--accent-amber);">NLOS</span>`;
-          const errCol = m.error_db < 0 ? "color:var(--accent-danger)" : "color:var(--accent-emerald)";
-          return `
-            <tr>
-              <td><code>${escapeHtml(m.packet.packet_id)}</code></td>
-              <td>${formatDist(m.distance_km)}</td>
-              <td>${losBadge}</td>
-              <td>${m.predicted_rx_power_dbm.toFixed(1)} dBm</td>
-              <td>${m.measured_rssi_dbm.toFixed(1)} dBm</td>
-              <td style="${errCol};font-weight:700;">${m.error_db >= 0 ? "+" : ""}${m.error_db.toFixed(1)} dB</td>
-            </tr>
-          `;
-        })
-        .join("");
-    }
+    const mod = globalThis.MeshScoutModules && globalThis.MeshScoutModules.modalsTabs;
+    mod.renderCalibrationReportDom(calib, formatDist, escapeHtml, qs);
   }
-
-  // ==========================================================================
-  // TASK-1052: RF ADVISOR, SUMMIT BACKHAUL, MULTI-PROTOCOL PROVISIONING & MQTT
-  // ==========================================================================
 
   function copyTextToClipboard(text, statusTarget) {
     if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -7108,231 +4278,39 @@
   };
 
   function generatePlaceholderQrSvg(content) {
-    const size = 25;
-    const matrix = Array.from({ length: size }, () => Array(size).fill(0));
-
-    function drawFinder(r0, c0) {
-      for (let r = 0; r < 7; r++) {
-        for (let c = 0; c < 7; c++) {
-          if (r === 0 || r === 6 || c === 0 || c === 6 || (r >= 2 && r <= 4 && c >= 2 && c <= 4)) {
-            matrix[r0 + r][c0 + c] = 1;
-          }
-        }
-      }
-    }
-
-    drawFinder(0, 0);
-    drawFinder(0, size - 7);
-    drawFinder(size - 7, 0);
-
-    for (let i = 8; i < size - 8; i++) {
-      matrix[6][i] = i % 2 === 0 ? 1 : 0;
-      matrix[i][6] = i % 2 === 0 ? 1 : 0;
-    }
-
-    let hash = 0;
-    for (let i = 0; i < content.length; i++) {
-      hash = ((hash << 5) - hash + content.charCodeAt(i)) | 0;
-    }
-    for (let r = 0; r < size; r++) {
-      for (let c = 0; c < size; c++) {
-        const inFinder = (r < 8 && (c < 8 || c >= size - 8)) || (r >= size - 8 && c < 8);
-        if (!inFinder && r !== 6 && c !== 6) {
-          hash = (hash * 1103515245 + 12345) & 0x7fffffff;
-          matrix[r][c] = (hash % 100) < 48 ? 1 : 0;
-        }
-      }
-    }
-
-    const rects = [];
-    for (let r = 0; r < size; r++) {
-      for (let c = 0; c < size; c++) {
-        if (matrix[r][c]) {
-          rects.push(`<rect x="${c}" y="${r}" width="1" height="1" fill="#000000" />`);
-        }
-      }
-    }
-
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" shape-rendering="crispEdges" style="background:#ffffff;padding:4px;"><rect width="${size}" height="${size}" fill="#ffffff"/>${rects.join("")}</svg>`;
+    const mod = globalThis.MeshScoutModules && globalThis.MeshScoutModules.modalsTabs;
+    return mod.generatePlaceholderQrSvg(content);
   }
 
   async function fetchAdvisorRoleAirtime(siteId) {
-    const site = (state.sites || []).find((s) => s.site_id === siteId) ||
-      (siteId === "HOME" ? {
-        site_id: "HOME",
-        name: state.preferences.home_name,
-        site_type: "building_rooftop",
-        mast_height_m: state.preferences.home_height_agl_m,
-        location: { lat: state.preferences.home_lat, lon: state.preferences.home_lon, elevation_m: state.preferences.home_elev_m },
-      } : null);
-
-    const protoFamily = state.preferences.protocol_profile?.startsWith("MESHCORE")
-      ? "MeshCore"
-      : state.preferences.protocol_profile?.startsWith("RETICULUM")
-      ? "Reticulum"
-      : "Meshtastic";
-
+    if (!siteId) return null;
+    const protoFamily = qs("#advisor-proto-select") ? qs("#advisor-proto-select").value : "Meshtastic";
+    const hops = qs("#advisor-hops-input") ? parseInt(qs("#advisor-hops-input").value, 10) : 3;
+    const payload = { site_id: siteId, protocol_family: protoFamily, hops: Number.isNaN(hops) ? 3 : hops };
     try {
       const data = await apiJson("/api/advisor/role-airtime", {
         method: "POST",
-        body: JSON.stringify({
-          site_id: site ? site.site_id : siteId,
-          protocol_family: protoFamily,
-          adoption_rate: 0.001,
-        }),
+        body: JSON.stringify(payload),
       });
       state.advisorData = data;
       renderAdvisorTab();
-    } catch (err) {
-      console.warn("Advisor API unavailable, synthesizing:", err);
-      synthesizeLocalAdvisorData(site, protoFamily);
+      return data;
+    } catch (_err) {
+      const site = state.sites.find((s) => s.site_id === siteId) || { site_id: siteId, name: siteId, elevation_m: 120, mast_height_m: 10 };
+      state.advisorData = synthesizeLocalAdvisorData(site, protoFamily);
+      renderAdvisorTab();
+      return state.advisorData;
     }
   }
 
   function synthesizeLocalAdvisorData(site, protoFamily = "Meshtastic") {
-    if (!site) return;
-    const isSummit = site.site_type === "mountain_peak" || site.site_type === "fire_lookout" || (site.location && site.location.elevation_m >= 500) || (site.mast_height_m >= 25);
-    const isLowMast = site.mast_height_m < 12;
-    const isHome = site.site_id === "HOME" || site.site_id?.startsWith("HOME");
-
-    let recRole = "CLIENT";
-    let townKiller = false;
-    let riskMsg = "Normal operating parameters within safe channel density limits.";
-    let cliCmd = `meshtastic --set-owner "${site.name}" --set device.role CLIENT`;
-    let preset = "LongFast";
-    let hopLimit = 3;
-    let coord = false;
-    let utilPct = 8.5;
-    let expNodes = 36;
-    let expPop = 36000;
-    let collisionProb = 0.078;
-    let airtimeSec = 280;
-
-    if (isSummit) {
-      recRole = "ROUTER";
-      townKiller = false;
-      riskMsg = "Dominant topographic summit high site. Broad valley coverage clearance; recommended ROUTER role.";
-      cliCmd = `meshtastic --set-owner "${site.name}" --set device.role ROUTER --set lora.hop_limit 3`;
-      preset = "MediumFast";
-      hopLimit = 3;
-      coord = true;
-      utilPct = 12.8;
-      expNodes = 84;
-      expPop = 84000;
-      collisionProb = 0.145;
-      airtimeSec = 460;
-    } else if (isLowMast || isHome) {
-      recRole = "CLIENT";
-      townKiller = true;
-      riskMsg = "Low elevation or residential node requesting ROUTER role. Demoted to CLIENT to mitigate hidden-node collisions and channel starvation across the valley basin.";
-      cliCmd = `meshtastic --set-owner "${site.name}" --set device.role CLIENT`;
-      utilPct = 26.8;
-      expNodes = 142;
-      expPop = 142000;
-      collisionProb = 0.415;
-      airtimeSec = 964;
-    }
-
-    if (protoFamily === "MeshCore") {
-      recRole = isSummit ? "repeater" : "companion";
-      cliCmd = `meshcore-cli repeater configure --freq 915.0 --bw 125.0 --sf 10 --name "${site.name}"`;
-    } else if (protoFamily === "Reticulum") {
-      recRole = isSummit ? "transport" : "endpoint";
-      cliCmd = `rnsd --config /etc/reticulum/rns.conf`;
-    }
-
-    state.advisorData = {
-      site_id: site.site_id,
-      site_name: site.name,
-      recommended_role: recRole,
-      protocol_family: protoFamily,
-      town_killer_risk: townKiller,
-      risk_message: riskMsg,
-      cli_command: cliCmd,
-      coordination_required: coord,
-      recommended_preset: preset,
-      recommended_hop_limit: hopLimit,
-      channel_utilization_pct: utilPct,
-      aloha_collision_prob: collisionProb,
-      exceeds_congestion_threshold: utilPct > 25.0,
-      expected_nodes: expNodes,
-      exposed_population: expPop,
-      total_airtime_sec_hour: airtimeSec,
-    };
-    renderAdvisorTab();
+    const mod = globalThis.MeshScoutModules && globalThis.MeshScoutModules.modalsTabs;
+    return mod.buildSynthesizedAdvisorModel(site, protoFamily);
   }
 
   function renderAdvisorTab() {
-    const data = state.advisorData;
-    if (!data) return;
-
-    const rec = data.recommendation || data;
-    const util = data.utilization || data;
-
-    const roleBadge = qs("#advisor-role-badge");
-    if (roleBadge) {
-      roleBadge.textContent = rec.recommended_role || "CLIENT";
-    }
-
-    const siteContext = qs("#advisor-site-context");
-    if (siteContext) {
-      siteContext.textContent = `${rec.site_id || ""} (${rec.site_name || ""})`;
-    }
-
-    // Town-Killer alert
-    const isRisk = !!rec.town_killer_risk;
-    const alertEl = qs("#advisor-town-killer-alert");
-    if (alertEl) {
-      alertEl.style.display = isRisk ? "flex" : "none";
-      const msgEl = qs("#advisor-risk-message");
-      if (msgEl) {
-        msgEl.textContent = rec.risk_message || "Town-Killer broadcast hazard detected.";
-      }
-    }
-
-    // Parameters
-    const protoTag = qs("#advisor-protocol-tag");
-    if (protoTag) protoTag.textContent = rec.protocol_family || "Meshtastic";
-
-    const presetTag = qs("#advisor-preset-tag");
-    if (presetTag) presetTag.textContent = `Preset: ${rec.recommended_preset || "LongFast"}`;
-
-    const hopTag = qs("#advisor-hop-tag");
-    if (hopTag) hopTag.textContent = `Hop Ceiling: ${rec.recommended_hop_limit || 3}`;
-
-    const coordTag = qs("#advisor-coord-tag");
-    if (coordTag) coordTag.style.display = rec.coordination_required ? "inline-block" : "none";
-
-    const cliCmd = qs("#advisor-cli-command");
-    if (cliCmd) cliCmd.textContent = rec.cli_command || `meshtastic --set device.role ${rec.recommended_role || "CLIENT"}`;
-
-    // Utilization bar
-    const utilPct = util.channel_utilization_pct != null ? util.channel_utilization_pct : 0.0;
-    const pctReadout = qs("#utilization-pct-readout");
-    if (pctReadout) pctReadout.textContent = `${utilPct.toFixed(1)}%`;
-
-    const barFill = qs("#utilization-bar-fill");
-    if (barFill) {
-      barFill.style.width = `${Math.min(100, Math.max(0, utilPct))}%`;
-      barFill.classList.remove("util-warning", "util-danger");
-      if (utilPct > 25.0) {
-        barFill.classList.add("util-danger");
-      } else if (utilPct >= 15.0) {
-        barFill.classList.add("util-warning");
-      }
-    }
-
-    const kpiPop = qs("#advisor-kpi-population");
-    if (kpiPop) kpiPop.textContent = (data.exposed_population != null ? data.exposed_population : (util.exposed_population || 0)).toLocaleString();
-
-    const kpiNodes = qs("#advisor-kpi-nodes");
-    if (kpiNodes) kpiNodes.textContent = (util.expected_nodes || 0).toLocaleString();
-
-    const kpiCollision = qs("#advisor-kpi-collision");
-    if (kpiCollision) kpiCollision.textContent = `${((util.aloha_collision_prob || 0) * 100).toFixed(1)}%`;
-
-    const kpiAirtime = qs("#advisor-kpi-airtime");
-    if (kpiAirtime) kpiAirtime.textContent = `${Math.round(util.total_airtime_sec_hour || 0)} s`;
+    const mod = globalThis.MeshScoutModules && globalThis.MeshScoutModules.modalsTabs;
+    mod.renderAdvisorTabDom(state.advisorData, qs);
   }
 
   function ensureAdvisorData() {
@@ -7533,83 +4511,13 @@
   }
 
   function renderProvisioningPayload(rawPayload) {
-    if (!rawPayload) return;
-    const payload = (rawPayload.payload && typeof rawPayload.payload === "object") ? rawPayload.payload : rawPayload;
-    renderQrSvgIntoContainer(payload);
-
-    const caption = qs("#prov-qr-label");
-    if (caption) {
-      caption.textContent = payload.target === "meshtastic"
-        ? "Scan with Meshtastic App or Camera"
-        : (payload.target === "meshcore" ? "MeshCore QR Import / Pairing" : "RNode Reticulum Identity QR");
-    }
-
-    const paramsEl = qs("#prov-site-params");
-    if (paramsEl) {
-      paramsEl.textContent = `${payload.frequency_mhz || 915.0} MHz | SF${payload.spreading_factor || 11} | BW ${payload.bandwidth_khz || 250.0} kHz`;
-    }
-
-    const rawBox = qs("#prov-raw-content");
-    if (rawBox) {
-      if (payload.target === "meshtastic") {
-        const textParts = [payload.raw_url_or_text];
-        if (payload.cli_commands && payload.cli_commands.length) {
-          textParts.push("\n# CLI Provisioning Commands:\n" + payload.cli_commands.join("\n"));
-        }
-        rawBox.value = textParts.join("\n");
-      } else if (payload.target === "meshcore") {
-        rawBox.value = payload.raw_url_or_text || (payload.cli_commands && payload.cli_commands.join("\n")) || "";
-      } else if (payload.target === "reticulum") {
-        rawBox.value = payload.raw_url_or_text || "";
-      }
-    }
+    const mod = globalThis.MeshScoutModules && globalThis.MeshScoutModules.modalsTabs;
+    mod.renderProvisioningPayloadDom(rawPayload, sanitizeQrSvg, qs);
   }
 
   function synthesizeLocalProvisioning(siteId, target, site) {
-    const siteName = site?.name || "Mount Mansfield Summit";
-    const elev = site?.location?.elevation_m || site?.elevation_m || 1339.0;
-    const lat = site?.location?.lat || site?.lat || 44.54;
-    const lon = site?.location?.lon || site?.lon || -72.81;
-
-    let payload = {
-      target,
-      site_id: siteId,
-      channel_name: "MeshScout",
-      frequency_mhz: 915.0,
-      bandwidth_khz: 250.0,
-      spreading_factor: 11,
-      raw_url_or_text: "",
-      cli_commands: [],
-      inline_svg_qr: "",
-    };
-
-    if (target === "meshtastic") {
-      const url = "https://meshtastic.org/e/#Cg4SAQEaCU1lc2hTY291dA";
-      payload.raw_url_or_text = url;
-      payload.cli_commands = [
-        `meshtastic --set-owner "${siteName}" --set lora.region US --set lora.modem_preset LONG_FAST`,
-        `meshtastic --set device.role REPEATER`,
-        `meshtastic --set-lat ${lat.toFixed(6)} --set-lon ${lon.toFixed(6)} --set-alt ${Math.round(elev)}`,
-        `meshtastic --set-url "${url}"`,
-      ];
-      payload.inline_svg_qr = generatePlaceholderQrSvg(url);
-    } else if (target === "meshcore") {
-      payload.bandwidth_khz = 125.0;
-      payload.spreading_factor = 10;
-      const cmd = `meshcore-cli repeater configure --freq 915.0 --bw 125.0 --sf 10 --cr 4/5 --name "${siteName}"`;
-      payload.raw_url_or_text = cmd;
-      payload.cli_commands = [cmd];
-      payload.inline_svg_qr = generatePlaceholderQrSvg(cmd);
-    } else if (target === "reticulum") {
-      payload.bandwidth_khz = 125.0;
-      payload.spreading_factor = 11;
-      const stanza = `[[RNode-${siteId}]]\n  type = RNodeInterface\n  interface_enabled = True\n  port = /dev/ttyUSB0\n  frequency = 915000000\n  bandwidth = 125000\n  txpower = 22\n  spreadingfactor = 11\n  codingrate = 5`;
-      payload.raw_url_or_text = stanza;
-      payload.cli_commands = ["rnsd --config /etc/reticulum/rns.conf"];
-      payload.inline_svg_qr = generatePlaceholderQrSvg(stanza);
-    }
-
-    renderProvisioningPayload(payload);
+    const mod = globalThis.MeshScoutModules && globalThis.MeshScoutModules.modalsTabs;
+    return mod.buildSynthesizedProvisioningPayload(siteId, target, site);
   }
 
   async function runMqttGapAnalysis() {
@@ -7659,71 +4567,13 @@
   }
 
   function renderMqttTab() {
-    const rep = state.mqttReport;
-    if (!rep) return;
-
-    const totalEl = qs("#mqtt-kpi-total");
-    if (totalEl) totalEl.textContent = rep.total_towns_checked || 0;
-
-    const obsEl = qs("#mqtt-kpi-observed");
-    if (obsEl) obsEl.textContent = rep.observed_towns_count || 0;
-
-    const unobsEl = qs("#mqtt-kpi-unobserved");
-    if (unobsEl) unobsEl.textContent = rep.unobserved_towns_count || 0;
-
-    const heardEl = qs("#mqtt-kpi-heard");
-    if (heardEl) heardEl.textContent = rep.heard_nodes ? rep.heard_nodes.length : 6;
-
-    const banner = qs("#mqtt-summary-banner");
-    if (banner) {
-      banner.textContent = `Assessed ${rep.total_towns_checked || 14} Vermont municipalities: ${rep.observed_towns_count || 9} observed, ${rep.unobserved_towns_count || 5} unobserved population gaps identified.`;
-    }
-
-    const tbody = qs("#mqtt-gaps-tbody");
-    if (!tbody) return;
-    tbody.innerHTML = "";
-
-    const gaps = rep.unobserved_gaps || rep.gaps || [];
-    if (!gaps.length) {
-      tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;color:var(--text-muted);">No unobserved gaps detected within coverage radius!</td></tr>`;
-      return;
-    }
-
-    gaps.forEach((g) => {
-      const tr = document.createElement("tr");
-
-      const bridgeHtml = (g.recommended_bridge_sites || []).map((bs) => {
-        return `<span class="bridge-site-tag" data-site-id="${escapeHtml(bs.site_id)}" title="Inspect ${escapeHtml(bs.name)}">${escapeHtml(bs.name || bs.site_id)} (${Math.round(bs.elevation_m || 0)}m)</span>`;
-      }).join(", ") || "None found";
-
-      const popDisplay = g.population ? g.population.toLocaleString() : "--";
-      const distDisplay = g.nearest_observed_node_distance_km ? formatDist(g.nearest_observed_node_distance_km) : "--";
-
-      tr.innerHTML = `
-        <td><strong class="unobserved-town-chip">${escapeHtml(g.town_name || "")}</strong></td>
-        <td>${escapeHtml(g.county || "")}</td>
-        <td>${popDisplay}</td>
-        <td>${distDisplay}</td>
-        <td>${bridgeHtml}</td>
-        <td><button type="button" class="brutal-btn btn-xs btn-gap-center" data-lat="${g.coordinate?.lat || 0}" data-lon="${g.coordinate?.lon || 0}">Center</button></td>
-      `;
-
-      tbody.appendChild(tr);
-    });
-
-    tbody.querySelectorAll(".bridge-site-tag").forEach((tag) => {
-      tag.addEventListener("click", () => {
-        const sId = tag.getAttribute("data-site-id");
-        if (sId) selectSiteAndInspectLink(sId);
-      });
-    });
-
-    tbody.querySelectorAll(".btn-gap-center").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const lat = parseFloat(btn.getAttribute("data-lat"));
-        const lon = parseFloat(btn.getAttribute("data-lon"));
-        if (lat && lon) centerMapOn(lat, lon);
-      });
+    const mod = globalThis.MeshScoutModules && globalThis.MeshScoutModules.modalsTabs;
+    mod.renderMqttTabDom(state.mqttReport, {
+      qs,
+      escapeHtml,
+      formatDist,
+      onInspectSite: selectSiteAndInspectLink,
+      onCenterMap: centerMapOn,
     });
   }
 
@@ -7889,7 +4739,7 @@
       }
     } catch (err) {
       if (logEl) {
-        logEl.textContent = `❌ Size calculation error: ${err.message || err}`;
+        logEl.textContent = `[ERR] Size calculation error: ${err.message || err}`;
         logEl.style.color = "var(--accent-danger)";
       }
     }
@@ -7902,7 +4752,7 @@
 
     if (logEl) {
       logEl.style.display = "block";
-      logEl.textContent = "⚡ Staging Field Kit...\nCopying regional assets, base maps, DEM data, and creating launchers...";
+      logEl.textContent = "[STAGING] Staging Field Kit...\nCopying regional assets, base maps, DEM data, and creating launchers...";
       logEl.style.color = "var(--text-primary)";
     }
 
@@ -7915,7 +4765,7 @@
 
       if (logEl) {
         logEl.textContent =
-          `✅ FIELD KIT STAGED SUCCESSFULLY\n\n` +
+          `[OK] FIELD KIT STAGED SUCCESSFULLY\n\n` +
           `Destination: ${res.output_dir}\n` +
           `Launchers Created:\n` +
           ` - Start_MeshScout.bat (Windows double-click)\n` +
@@ -7926,7 +4776,7 @@
       }
     } catch (err) {
       if (logEl) {
-        logEl.textContent = `❌ Field kit staging failed: ${err.message || err}`;
+        logEl.textContent = `[ERR] Field kit staging failed: ${err.message || err}`;
         logEl.style.color = "var(--accent-danger)";
       }
     } finally {
@@ -7958,7 +4808,7 @@
     state.layerGroupCollapsed[groupName] = isCollapsed;
     try {
       localStorage.setItem(`meshscout_layers_${groupName}_collapsed`, String(isCollapsed));
-    } catch (_) {}
+    } catch (err) { console.debug("layer group persist", err); }
 
     const body = qs(`#layer-group-${groupName}-body`);
     if (body) {
@@ -7978,7 +4828,7 @@
     state.layerGroupCollapsed.all = isCollapsed;
     try {
       localStorage.setItem("meshscout_layers_all_collapsed", String(isCollapsed));
-    } catch (_) {}
+    } catch (err) { console.debug("layer all persist", err); }
 
     const container = qs("#layer-groups-container");
     if (container) {
@@ -8049,7 +4899,7 @@
         if (Array.isArray(parsed)) {
           parsed.forEach((s) => s && s.license && lics.add(String(s.license).trim()));
         }
-      } catch (_) {}
+      } catch (err) { console.debug("pack sources parse", err); }
     }
     if (Array.isArray(pack.sources)) {
       pack.sources.forEach((s) => s && s.license && lics.add(String(s.license).trim()));
@@ -8144,7 +4994,7 @@
                       </div>
                     </div>
                     <div class="pack-actions" style="display: flex; flex-direction: column; gap: 4px; align-items: flex-end;">
-                      <button type="button" class="brutal-btn btn-xs btn-outline zoom-pack-btn" data-pack-id="${escapeHtml(packId)}" data-bounds="${boundsJson}" title="Zoom map to ${escapeHtml(reg)} bounds">🔍 Zoom to pack</button>
+                      <button type="button" class="brutal-btn btn-xs btn-outline zoom-pack-btn" data-pack-id="${escapeHtml(packId)}" data-bounds="${boundsJson}" title="Zoom map to ${escapeHtml(reg)} bounds">${renderIcon("search", { size: 12 })} Zoom to pack</button>
                       <button type="button" class="brutal-btn btn-xs btn-danger remove-pack-btn" data-pack-id="${escapeHtml(packId)}" title="Remove ${escapeHtml(packId)}">Remove</button>
                     </div>
                   </div>
@@ -8215,7 +5065,7 @@
           if (bAttr) {
             try {
               bounds = JSON.parse(bAttr);
-            } catch (_) {}
+            } catch (err) { console.debug("pack bounds parse", err); }
           }
           if (!bounds) {
             const packId = btn.getAttribute("data-pack-id");
@@ -8262,10 +5112,10 @@
       bannerEl.style.color = "var(--text-main)";
     }
     try {
-      await apiJson("/api/v1/packs/install", {
+      await withStageProgress(["Downloading regional pack", "Verifying checksums", "Indexing tower registry"], () => apiJson("/api/v1/packs/install", {
         method: "POST",
         body: JSON.stringify({ region_codes: [regionCode] }),
-      });
+      }));
       if (bannerEl) {
         bannerEl.textContent = `Pack for ${regionCode} installed successfully.`;
         bannerEl.style.color = "var(--accent-emerald)";
@@ -8329,7 +5179,7 @@
       state.layerGroupCollapsed.rf = localStorage.getItem("meshscout_layers_rf_collapsed") === "true";
       state.layerGroupCollapsed.tactical = localStorage.getItem("meshscout_layers_tactical_collapsed") === "true";
       state.layerGroupCollapsed.vector = localStorage.getItem("meshscout_layers_vector_collapsed") === "true";
-    } catch (_) {}
+    } catch (err) { console.debug("layer collapse load", err); }
 
     // Initialize all-layers collapse button & container state
     const layerContainer = qs("#layer-groups-container");
@@ -8772,16 +5622,14 @@
         renderVectorMap();
       }
 
-      // Auto-detect or restore preferred map display mode (TASK-1076)
+      // Default to Offline Vector Map (privacy-first); restore saved preference only if explicitly set
       let initialMode = "offline";
       try {
         const savedPref = localStorage.getItem("meshscout_map_mode");
         if (savedPref === "online" || savedPref === "offline") {
           initialMode = savedPref;
-        } else if (typeof navigator !== "undefined" && navigator.onLine) {
-          initialMode = "online";
         }
-      } catch (_) {}
+      } catch (err) { console.debug("initial map mode", err); }
 
       if (initialMode === "online") {
         initOrToggleLeaflet(true);
@@ -9554,59 +6402,19 @@
   }
 
   function renderTutorialStep(stepNum) {
-    const stepData = TUTORIAL_STEPS[stepNum - 1];
-    if (!stepData) return;
-
-    const counter = qs("#tutorial-step-counter");
-    if (counter) counter.textContent = `STEP ${stepData.step} OF ${stepData.total}`;
-
-    const progBar = qs("#tutorial-progress-fill");
-    if (progBar) {
-      const pct = (stepData.step / stepData.total) * 100;
-      progBar.style.width = `${pct}%`;
-      const progContainer = qs(".tutorial-progress-bar");
-      if (progContainer) {
-        progContainer.setAttribute("aria-valuenow", String(stepData.step));
-      }
-    }
-
-    const targetIndicator = qs("#tutorial-target-indicator");
-    if (targetIndicator) targetIndicator.textContent = stepData.targetLabel;
-
-    const title = qs("#tutorial-step-title");
-    if (title) title.textContent = stepData.title;
-
-    const content = qs("#tutorial-step-content");
-    if (content) content.innerHTML = stepData.content;
-
-    const prevBtn = qs("#tutorial-prev-btn");
-    if (prevBtn) prevBtn.disabled = stepData.step === 1;
-
-    const nextBtn = qs("#tutorial-next-btn");
-    if (nextBtn) {
-      if (stepData.step === stepData.total) {
-        nextBtn.innerHTML = `Finish [Done]`;
-        nextBtn.classList.add("btn-accent");
-      } else {
-        nextBtn.innerHTML = `Next &rarr;`;
-        nextBtn.classList.remove("btn-accent");
-      }
-    }
-
-    const skipBtn = qs("#tutorial-skip-btn");
-    if (skipBtn) {
-      skipBtn.textContent = stepData.step === stepData.total ? "Close" : "Skip Tutorial";
-    }
-
-    const card = qs("#tutorial-card");
-    if (card) {
-      card.className = "tutorial-card";
-      if (stepData.placement) {
-        card.classList.add(`pos-${stepData.placement}`);
-      }
-    }
-
-    updateTutorialSpotlight(stepData.target);
+    const mod = globalThis.MeshScoutModules && globalThis.MeshScoutModules.modalsTabs;
+    const stepIdx = Math.max(0, Math.min(TUTORIAL_STEPS.length - 1, stepNum - 1));
+    state.tutorialStep = stepIdx + 1;
+    const step = TUTORIAL_STEPS[stepIdx];
+    mod.renderTutorialStepDom({
+      step: state.tutorialStep,
+      total: TUTORIAL_STEPS.length,
+      title: step.title,
+      content: step.content,
+      targetLabel: step.targetLabel,
+      placement: step.placement,
+    }, qs);
+    updateTutorialSpotlight(step.target);
   }
 
   function openTutorial(stepIndex = 1) {
@@ -9658,6 +6466,7 @@
 
   if (typeof document !== "undefined" && document.addEventListener) {
     document.addEventListener("DOMContentLoaded", async () => {
+      wireWorkbenchModePills();
       bindEvents();
       await bootstrapWorkbench();
       checkFirstRunTutorial();
