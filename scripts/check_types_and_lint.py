@@ -12,7 +12,10 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-import tomllib
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10
+    import tomli as tomllib  # type: ignore[no-redef]
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 FORBIDDEN_CORE_IMPORTS = frozenset(

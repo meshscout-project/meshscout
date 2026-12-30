@@ -115,6 +115,16 @@ def classify_fcc_structure_type(struct_code_or_desc: str) -> SiteType:
     return SiteType.COMMUNICATIONS_TOWER
 
 
+def _is_existing_dir(input_val: Union[str, Path]) -> bool:
+    """Return True when input_val points to an existing directory without raising on raw content."""
+    if isinstance(input_val, str) and ("\n" in input_val or "\r" in input_val or "\x00" in input_val):
+        return False
+    try:
+        return Path(input_val).is_dir()
+    except OSError:
+        return False
+
+
 def _read_content_or_path(input_val: Union[str, Path]) -> str:
     """Read file content if Path or existing file path, otherwise return string."""
     if isinstance(input_val, Path):
@@ -249,7 +259,7 @@ def parse_fcc_asr_bulk(
     return_metadata: bool = False,
 ) -> Union[List[SiteCandidate], List[Tuple[SiteCandidate, Dict[str, str]]]]:
     """Parse bulk FCC ASR database records and convert them to SiteCandidate objects."""
-    if isinstance(ant_path_or_content, (str, Path)) and Path(ant_path_or_content).is_dir():
+    if isinstance(ant_path_or_content, (str, Path)) and _is_existing_dir(ant_path_or_content):
         return list(parse_fcc_asr_directory(ant_path_or_content, bounds=bounds, return_metadata=return_metadata))
 
     owners: Dict[str, Dict[str, str]] = {}

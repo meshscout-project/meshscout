@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import errno
 from pathlib import Path
 import pytest
 
 from meshscout.adapters.fcc_asr_bulk import (
     OwnerCategory,
+    _is_existing_dir,
     classify_fcc_structure_type,
     classify_tower_ownership,
     parse_fcc_asr_bulk,
@@ -220,6 +222,17 @@ OWN|1010005|Old Telecom LLC|100 St|Charlotte|VT|05445
             assert c.site_type in SiteType
             assert "FCC ASR:" in c.notes
             assert "Owner Category:" in c.notes
+
+    def test_enametoolong_safe_on_multiline_content(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Multiline raw buffers and ENAMETOOLONG stat failures must never crash bulk parsing."""
+        def _raise_name_too_long(self: Path) -> bool:
+            raise OSError(errno.ENAMETOOLONG, "File name too long")
+
+        assert _is_existing_dir(self.SYNTHETIC_ASR_CONTENT) is False
+        monkeypatch.setattr(Path, "is_dir", _raise_name_too_long)
+        assert _is_existing_dir("x" * 300) is False
+        candidates = parse_fcc_asr_bulk(self.SYNTHETIC_ASR_CONTENT)
+        assert len(candidates) == 4
 
 
 class TestParseFccAsrDirectory:
