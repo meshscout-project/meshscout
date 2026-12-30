@@ -17,6 +17,7 @@ from typing import Any, AsyncIterator, Dict, Optional, Tuple
 import urllib.parse
 
 from fastapi import APIRouter, Body, FastAPI, Request
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -92,6 +93,31 @@ from meshscout.web.telemetry_routes import (
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 _LOCAL_ALLOWED_HOSTS = frozenset({"127.0.0.1", "localhost", "::1", "testserver"})
 _DEFAULT_PARSE_FCC_ASR_BULK = parse_fcc_asr_bulk
+_CSP_POLICY = (
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "font-src 'self'; img-src 'self' data: https://*.tile.openstreetmap.org https://*.tile.opentopomap.org; "
+    "connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'"
+)
+
+
+def _apply_security_and_cache_headers(request: Request, response: Any) -> Any:
+    """Attach strict CSP/browser hardening headers and cache policies for fonts/vendor/modules."""
+    response.headers.setdefault("Content-Security-Policy", _CSP_POLICY)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    path = request.url.path
+    immutable_prefixes = (
+        "/static/fonts/",
+        "/static/vendor/",
+        "/static_v2/fonts/",
+        "/static_v2/vendor/",
+    )
+    if path.startswith(immutable_prefixes):
+        response.headers.setdefault("Cache-Control", "public, max-age=86400, immutable")
+    elif path in ("/", "/v2") or path.startswith("/static/") or path.startswith("/static_v2/"):
+        response.headers.setdefault("Cache-Control", "no-cache")
+    return response
 
 
 @dataclass(frozen=True)
@@ -321,6 +347,11 @@ def serve_index_endpoint() -> HTMLResponse:
     return HTMLResponse(content=index_path.read_text(encoding="utf-8"), status_code=200)
 
 
+def serve_v2_index_endpoint() -> HTMLResponse:
+    """Serve the canonical v2 Workbench HTML bundle on the `/v2` alias route."""
+    return serve_index_endpoint()
+
+
 def serve_styles_endpoint() -> HTMLResponse:
     """Serve the Workbench stylesheet asset."""
     css_path = STATIC_DIR / "styles.css"
@@ -369,6 +400,7 @@ def build_shell_router() -> APIRouter:
     """Create the core Workbench shell, static bundle, status, and workspace state router."""
     shell = APIRouter()
     shell.add_api_route("/", serve_index_endpoint, methods=["GET"], response_class=HTMLResponse)
+    shell.add_api_route("/v2", serve_v2_index_endpoint, methods=["GET"], response_class=HTMLResponse)
     shell.add_api_route("/static/styles.css", serve_styles_endpoint, methods=["GET"])
     shell.add_api_route("/static/app.js", serve_js_endpoint, methods=["GET"])
     shell.add_api_route("/api/status", get_status_endpoint, methods=["GET"])
@@ -382,6 +414,7 @@ def _attach_routers(target_app: FastAPI) -> None:
     target_app.include_router(build_shell_router())
     if STATIC_DIR.exists():
         target_app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+        target_app.mount("/static_v2", StaticFiles(directory=str(STATIC_DIR)), name="static_v2")
     target_app.include_router(build_sites_router())
     target_app.include_router(build_rf_router())
     target_app.include_router(build_telemetry_router())
@@ -428,10 +461,15 @@ def create_web_app(
         ),
     )
 
+    web_app.add_middleware(GZipMiddleware, minimum_size=1024)
+
     @web_app.middleware("http")
     async def _local_boundary_middleware(request: Request, call_next: Any) -> Any:
         blocked = _validate_local_request_guards(request, is_hosted)
-        return blocked if blocked is not None else await call_next(request)
+        if blocked is not None:
+            return _apply_security_and_cache_headers(request, blocked)
+        response = await call_next(request)
+        return _apply_security_and_cache_headers(request, response)
 
     _attach_routers(web_app)
     return web_app

@@ -39,6 +39,13 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ---
 
+### Bundled Local Fonts (`src/meshscout/web/static/fonts/`)
+- **Typefaces**: Space Grotesk (Medium, Bold), Plus Jakarta Sans (Regular, SemiBold, Bold), JetBrains Mono (Regular, SemiBold)
+- **License**: SIL Open Font License, Version 1.1 (OFL-1.1)
+- **Terms**: https://scripts.sil.org/OFL
+
+---
+
 ## 2. Geospatial Datasets and Authoritative Feeds
 
 ### Federal Communications Commission (FCC) Antenna Structure Registration (ASR)
@@ -71,3 +78,9 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 - **Dataset**: Digital Elevation Models (DEM)
 - **Origin**: United States Geological Survey (USGS) / NASA
 - **License**: Public Domain (Works of the United States Government)
+
+### OpenTopoMap
+- **Dataset**: Online topographic raster tiles (optional when Airgap mode is disabled)
+- **Origin**: OpenTopoMap Contributors / OpenStreetMap / SRTM
+- **License**: Creative Commons Attribution-ShareAlike 3.0 Unported (CC-BY-SA)
+- **Terms**: https://opentopomap.org/about

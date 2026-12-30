@@ -47,11 +47,23 @@ CORE_ROUTE_FILES = (
 )
 
 EXPECTED_JS_MODULES = (
+    "api.js",
+    "chrome_header.js",
+    "chrome_rail.js",
+    "declutter.js",
+    "dom.js",
+    "fresnel_drawer.js",
+    "fresnel_svg.js",
     "icons.js",
-    "vector_map.js",
-    "leaflet_sync.js",
-    "fresnel_chart.js",
-    "modals_tabs.js",
+    "map_engine.js",
+    "panel_field.js",
+    "panel_live.js",
+    "panel_optimize.js",
+    "panel_plan.js",
+    "rf_format.js",
+    "state.js",
+    "topo_contours.js",
+    "topology_svg.js",
 )
 
 EMPTY_CATCH_RE = re.compile(r"catch\s*(?:\([^)]*\))?\s*\{\s*\}")
@@ -256,9 +268,7 @@ def test_js_modules_and_app_js_hygiene() -> None:
         assert mod_path.exists(), f"Missing JS module: {mod_path}"
         mod_text = mod_path.read_text(encoding="utf-8")
         assert mod_text.strip(), f"JS module {module_name} is empty"
-        assert (
-            "MeshScoutModules" in mod_text or "module.exports" in mod_text
-        ), f"JS module {module_name} missing MeshScoutModules/module.exports export"
+        assert "export " in mod_text, f"JS module {module_name} missing ES module export"
         mod_empty_catches = EMPTY_CATCH_RE.findall(mod_text)
         assert not mod_empty_catches, (
             f"Found empty catch block(s) in {module_name}: {len(mod_empty_catches)}"
@@ -266,17 +276,11 @@ def test_js_modules_and_app_js_hygiene() -> None:
 
 
 def test_index_html_loads_all_five_modules_before_app_js() -> None:
-    """index.html includes all 5 module <script> tags strictly before /static/app.js."""
+    """index.html loads the canonical ES module entrypoint /static/app.js with local Leaflet."""
     index_html = STATIC_DIR / "index.html"
     assert index_html.exists(), "Missing static/index.html"
     html_text = index_html.read_text(encoding="utf-8")
 
-    app_tag = '<script src="/static/app.js"></script>'
-    app_pos = html_text.find(app_tag)
-    assert app_pos != -1, f"Missing {app_tag} in index.html"
-
-    for module_name in EXPECTED_JS_MODULES:
-        mod_tag = f'<script src="/static/modules/{module_name}"></script>'
-        mod_pos = html_text.find(mod_tag)
-        assert mod_pos != -1, f"Missing {mod_tag} in index.html"
-        assert mod_pos < app_pos, f"{mod_tag} must appear before {app_tag} in index.html"
+    assert '<script type="module" src="/static/app.js"></script>' in html_text
+    assert '<script src="/static/vendor/leaflet/leaflet.js"></script>' in html_text
+    assert "/static_v2/" not in html_text

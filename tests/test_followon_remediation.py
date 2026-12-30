@@ -101,23 +101,27 @@ def test_zero_broad_except_exception_in_core() -> None:
 
 
 def test_app_js_deduplication_and_module_delegation() -> None:
-    """`app.js` delegates to all 5 modules, is < 7500 LOC, and has no empty catch/emojis."""
+    """`app.js` stays modular (< 250 LOC), imports v2 ES modules, and has no empty catch/emojis."""
     app_js = REPO_ROOT / "src" / "meshscout" / "web" / "static" / "app.js"
     assert app_js.is_file(), f"Missing {app_js}"
     content = app_js.read_text(encoding="utf-8")
     loc = len(content.splitlines())
+    assert loc < 250, f"app.js too large: {loc} LOC"
 
-    required_namespaces = (
-        "icons",
-        "vectorMap",
-        "leafletSync",
-        "fresnelChart",
-        "modalsTabs",
+    required_modules = (
+        "./modules/api.js",
+        "./modules/chrome_header.js",
+        "./modules/chrome_rail.js",
+        "./modules/fresnel_drawer.js",
+        "./modules/map_engine.js",
+        "./modules/panel_plan.js",
+        "./modules/panel_optimize.js",
+        "./modules/panel_live.js",
+        "./modules/panel_field.js",
+        "./modules/state.js",
     )
-    for ns in required_namespaces:
-        assert f"MeshScoutModules.{ns}" in content, (
-            f"Missing MeshScoutModules.{ns} reference in app.js"
-        )
+    for mod_ref in required_modules:
+        assert mod_ref in content, f"Missing import {mod_ref} in app.js"
 
     assert loc < 7500, f"Expected app.js < 7500 LOC, got {loc}"
 

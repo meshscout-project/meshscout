@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
 import inspect
 import logging
+import math
 from pathlib import Path
 import sqlite3
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from meshscout.adapters.fcc_asr_bulk import classify_tower_ownership, parse_fcc_asr_bulk
 from meshscout.adapters.mbtiles import MBTilesReader
@@ -272,6 +274,86 @@ def render_custom_portable_workbench(
     except (TypeError, ValueError, RuntimeError, AttributeError) as exc:
         logger.debug("Custom portable workbench exporter fell back: %s", exc)
     return None
+
+
+@lru_cache(maxsize=1)
+def build_cartographic_elevation_anchors() -> Tuple[Tuple[Tuple[float, float, float, float], ...], Tuple[Tuple[float, float, float], ...]]:
+    """Cache cataloged regional summit peak anchors (VT/NH/NY/QC) and valley town anchors."""
+    from meshscout.adapters.geodata import REGIONAL_SUMMITS_DATA, VERMONT_REFERENCE_TOWNS_DATA
+
+    peaks: List[Tuple[float, float, float, float]] = []
+    for feat in REGIONAL_SUMMITS_DATA.values():
+        lat = feat.get("lat")
+        lon = feat.get("lon")
+        elev = feat.get("elevation_m")
+        prom = feat.get("prominence_m") or 400.0
+        if lat is not None and lon is not None and elev is not None:
+            peaks.append((float(lat), float(lon), float(elev), float(prom)))
+    towns: List[Tuple[float, float, float]] = []
+    for feat in VERMONT_REFERENCE_TOWNS_DATA.values():
+        lat = feat.get("lat")
+        lon = feat.get("lon")
+        elev = feat.get("elevation_m")
+        if lat is not None and lon is not None and elev is not None:
+            towns.append((float(lat), float(lon), float(elev)))
+    return tuple(peaks), tuple(towns)
+
+
+def extract_viewport_tower_anchors(
+    tower_reg: Any,
+    lat_min: float,
+    lat_max: float,
+    lon_min: float,
+    lon_max: float,
+    limit: int = 120,
+) -> Tuple[Tuple[float, float, float], ...]:
+    """Return (lat, lon, elevation_m) anchors from installed region-pack towers inside bbox."""
+    from meshscout.core.contracts import RegionalBounds
+
+    try:
+        bounds = RegionalBounds(
+            name="topo_grid_bbox",
+            min_lat=lat_min,
+            max_lat=lat_max,
+            min_lon=lon_min,
+            max_lon=lon_max,
+        )
+        towers = tower_reg.query_towers(bounds=bounds, limit=limit)
+    except (sqlite3.Error, OSError, ValueError, TypeError, AttributeError) as exc:
+        logger.debug("Viewport tower anchor query skipped: %s", exc)
+        return ()
+    return tuple(
+        (float(t.location.lat), float(t.location.lon), float(t.location.elevation_m))
+        for t in towers
+        if t.location.elevation_m > 0.0
+    )
+
+
+def sample_2d_cartographic_elevation(
+    lat: float,
+    lon: float,
+    anchors: Tuple[Tuple[Tuple[float, float, float, float], ...], Tuple[Tuple[float, float, float], ...]],
+    tower_anchors: Sequence[Tuple[float, float, float]] = (),
+) -> float:
+    """Estimate smooth 2D elevation from regional summits, towns, and downloaded pack towers."""
+    peaks, towns = anchors
+    base_points = (*towns, *tower_anchors) if tower_anchors else towns
+    w_sum = 0.0
+    v_sum = 0.0
+    for t_lat, t_lon, t_elev in base_points:
+        d2 = (lat - t_lat) ** 2 + ((lon - t_lon) * 0.72) ** 2
+        w = 1.0 / (d2 + 0.015)
+        w_sum += w
+        v_sum += w * t_elev
+    base = v_sum / w_sum if w_sum > 0 else 120.0
+    peak_boost = 0.0
+    for p_lat, p_lon, p_elev, p_prom in peaks:
+        d2 = (lat - p_lat) ** 2 + ((lon - p_lon) * 0.72) ** 2
+        sigma2 = 0.008 + min(0.014, p_prom / 85000.0)
+        contrib = max(0.0, p_elev - base) * math.exp(-d2 / sigma2)
+        if contrib > peak_boost:
+            peak_boost = contrib
+    return round(max(30.0, base + peak_boost), 1)
 
 
 def read_offline_mbtiles_tile(state: Any, mbtiles_path: Path, z: int, x: int, y: int) -> Optional[bytes]:

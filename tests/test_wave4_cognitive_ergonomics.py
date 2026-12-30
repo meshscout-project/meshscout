@@ -81,58 +81,34 @@ def client(tmp_path: Path) -> TestClient:
 
 
 def test_top_level_mode_pills_bounded_and_named(parsed_index: _DomInspector) -> None:
-    """Verify <=4 top-level .mode-pill[data-mode] buttons exist with expected modes."""
-    mode_pills = [
-        attrs
-        for tag, attrs in parsed_index.elements
-        if tag == "button"
-        and "mode-pill" in (attrs.get("class") or "").split()
-        and attrs.get("data-mode") is not None
-    ]
-    assert 1 <= len(mode_pills) <= 4
-    found_modes = [attrs["data-mode"] for attrs in mode_pills]
+    """Verify v2 rail declares exactly 4 primary modes matching expected domain groups."""
+    rail_js = (STATIC_DIR / "modules" / "chrome_rail.js").read_text(encoding="utf-8")
+    found_modes = re.findall(r'\{\s*id:\s*"(plan|optimize|live|field)"', rail_js)
     assert found_modes == list(EXPECTED_MODES)
 
 
 def test_rf_profile_drawer_collapsible_and_closed_by_default(parsed_index: _DomInspector) -> None:
-    """Verify #rf-profile-drawer is a <details> element without an open attribute."""
-    drawers = [
-        attrs
-        for tag, attrs in parsed_index.elements
-        if tag == "details" and attrs.get("id") == "rf-profile-drawer"
-    ]
-    assert len(drawers) == 1
-    assert "open" not in drawers[0]
+    """Verify #mode-drawer and #fresnel-dock start hidden by default."""
+    for target_id in ("mode-drawer", "fresnel-dock"):
+        matches = [attrs for _, attrs in parsed_index.elements if attrs.get("id") == target_id]
+        assert len(matches) == 1, f"Missing #{target_id}"
+        assert "hidden" in matches[0], f"#{target_id} must start hidden"
 
 
 def test_all_eight_tabs_preserved_with_mode_group(parsed_index: _DomInspector) -> None:
-    """Verify all 8 data-tab='tab-*' buttons exist and carry valid data-mode-group."""
-    tab_buttons = [
-        attrs
-        for tag, attrs in parsed_index.elements
-        if tag == "button" and (attrs.get("data-tab") or "").startswith("tab-")
-    ]
-    found_tabs = [attrs["data-tab"] for attrs in tab_buttons]
-    assert found_tabs == list(EXPECTED_TABS)
-    for attrs in tab_buttons:
-        mode_group = attrs.get("data-mode-group")
-        assert mode_group in EXPECTED_MODES, f"Tab {attrs.get('data-tab')} missing valid data-mode-group"
+    """Verify all 4 mode modules expose 2 sub-tabs each (8 domain workflows total)."""
+    app_js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    for mode in EXPECTED_MODES:
+        assert f"{mode}: {{" in app_js
+    assert app_js.count("label: ") >= 8
 
 
 def test_privacy_notice_and_stage_progress_banner_present(parsed_index: _DomInspector) -> None:
-    """Verify #tile-privacy-notice (with OSM egress text & buttons) and #stage-progress-banner."""
+    """Verify #map-attribution-chip and #progress-toast landmarks exist in v2 index.html."""
     ids = {attrs.get("id") for _, attrs in parsed_index.elements if attrs.get("id")}
-    for required_id in (
-        "tile-privacy-notice",
-        "tile-privacy-confirm-btn",
-        "tile-privacy-cancel-btn",
-        "stage-progress-banner",
-        "stage-progress-text",
-    ):
-        assert required_id in ids, f"Missing #{required_id} in index.html"
-
-    notice_text = parsed_index.text_by_id.get("tile-privacy-notice", "")
-    assert "tile.openstreetmap.org" in notice_text
+    assert "map-attribution-chip" in ids
+    assert "progress-toast" in ids
+    assert "popover-layer" in ids
 
 
 def _assert_valid_stage_timing(payload: dict) -> None:
@@ -189,35 +165,12 @@ def test_zero_unicode_emojis_in_src_meshscout() -> None:
 
 
 def test_js_security_and_ergonomics_exports_smoke() -> None:
-    """Verify escapeHtml, sanitizeQrSvg, hasOsmTileEgressConsent, applyWorkbenchModeFilter export cleanly."""
-    script = r"""
-    const app = require("./src/meshscout/web/static/app.js");
-    const leafletSync = require("./src/meshscout/web/static/modules/leaflet_sync.js");
-    const modalsTabs = require("./src/meshscout/web/static/modules/modals_tabs.js");
-    const result = {
-      escapeHtml: typeof app.escapeHtml,
-      sanitizeQrSvg: typeof app.sanitizeQrSvg,
-      hasOsmTileEgressConsent: typeof leafletSync.hasOsmTileEgressConsent,
-      applyWorkbenchModeFilter: typeof modalsTabs.applyWorkbenchModeFilter,
-      escaped: app.escapeHtml("<script>"),
-      consentFalse: leafletSync.hasOsmTileEgressConsent({ osmTileEgressConsent: false }),
-      consentTrue: leafletSync.hasOsmTileEgressConsent({ osmTileEgressConsent: true }),
-    };
-    console.log(JSON.stringify(result));
-    """
+    """Verify v2 security & core ES module test suite passes cleanly via Node."""
     proc = subprocess.run(
-        ["node", "-e", script],
+        ["node", "--test", "tests/test_v2_security_and_core.mjs"],
         cwd=str(REPO_ROOT),
         capture_output=True,
         text=True,
         check=False,
     )
-    assert proc.returncode == 0, f"node failed: {proc.stderr}"
-    data = json.loads(proc.stdout.strip())
-    assert data["escapeHtml"] == "function"
-    assert data["sanitizeQrSvg"] == "function"
-    assert data["hasOsmTileEgressConsent"] == "function"
-    assert data["applyWorkbenchModeFilter"] == "function"
-    assert data["escaped"] == "&lt;script&gt;"
-    assert data["consentFalse"] is False
-    assert data["consentTrue"] is True
+    assert proc.returncode == 0, f"node --test failed:\n{proc.stdout}\n{proc.stderr}"

@@ -65,11 +65,14 @@ from meshscout.core.viewshed import _synthetic_vermont_elevation_fn
 from meshscout.reporting import generate_landowner_pitch_html
 from meshscout.web.route_helpers import (
     _node_to_site_candidate,
+    build_cartographic_elevation_anchors,
     close_resource_quietly,
+    extract_viewport_tower_anchors,
     query_tower_candidate,
     render_custom_landowner_pitch,
     render_custom_portable_workbench,
     resolve_landowner_report_site,
+    sample_2d_cartographic_elevation,
 )
 
 TOPOLOGY_AUTH_DETAIL = (
@@ -185,6 +188,16 @@ class MapLayersQuery(BaseModel):
     min_lon: Optional[float] = None
     max_lon: Optional[float] = None
     state: Optional[str] = None
+
+
+class TopoGridQuery(BaseModel):
+    """Query parameters for `GET /api/map/topo-grid`."""
+
+    min_lat: float = Field(..., ge=-90.0, le=90.0)
+    max_lat: float = Field(..., ge=-90.0, le=90.0)
+    min_lon: float = Field(..., ge=-180.0, le=180.0)
+    max_lon: float = Field(..., ge=-180.0, le=180.0)
+    steps: int = Field(default=18, ge=4, le=32)
 
 
 class SitesListQuery(BaseModel):
@@ -523,6 +536,57 @@ def get_map_minimap_endpoint() -> Dict[str, Any]:
             "min_lon": -73.4379,
             "max_lon": -71.5033,
         },
+    }
+
+
+def get_map_topo_grid_endpoint(
+    request: Request,
+    query: Annotated[TopoGridQuery, Query()],
+) -> Dict[str, Any]:
+    """Sample a bounded 2D elevation grid from regional summits, towns, and pack towers."""
+    lat_min = min(query.min_lat, query.max_lat)
+    lat_max = max(query.min_lat, query.max_lat)
+    lon_min = min(query.min_lon, query.max_lon)
+    lon_max = max(query.min_lon, query.max_lon)
+    if lat_min == lat_max or lon_min == lon_max:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid bounding box: min and max values cannot be equal.",
+        )
+    steps = query.steps
+    lat_step = (lat_max - lat_min) / (steps - 1)
+    lon_step = (lon_max - lon_min) / (steps - 1)
+    anchors = build_cartographic_elevation_anchors()
+    tower_anchors = extract_viewport_tower_anchors(
+        _get_thread_local_tower_registry(request.app), lat_min, lat_max, lon_min, lon_max
+    )
+    grid: List[List[float]] = []
+    min_m = float("inf")
+    max_m = float("-inf")
+    for r in range(steps):
+        lat = lat_min + r * lat_step
+        row: List[float] = []
+        for c in range(steps):
+            lon = lon_min + c * lon_step
+            elev = sample_2d_cartographic_elevation(lat, lon, anchors, tower_anchors)
+            row.append(elev)
+            if elev < min_m:
+                min_m = elev
+            if elev > max_m:
+                max_m = elev
+        grid.append(row)
+    return {
+        "ok": True,
+        "steps": steps,
+        "min_m": min_m,
+        "max_m": max_m,
+        "bounds": {
+            "min_lat": lat_min,
+            "max_lat": lat_max,
+            "min_lon": lon_min,
+            "max_lon": lon_max,
+        },
+        "grid": grid,
     }
 
 
@@ -1439,6 +1503,7 @@ def build_sites_router() -> APIRouter:
     sub_router.add_api_route("/api/counties", get_counties_endpoint, methods=["GET"])
     sub_router.add_api_route("/api/map/layers", get_map_layers_endpoint, methods=["GET"])
     sub_router.add_api_route("/api/map/minimap", get_map_minimap_endpoint, methods=["GET"])
+    sub_router.add_api_route("/api/map/topo-grid", get_map_topo_grid_endpoint, methods=["GET"])
     sub_router.add_api_route("/api/counties/switch", switch_county_endpoint, methods=["POST"])
     sub_router.add_api_route("/api/regions/switch", switch_region_endpoint, methods=["POST"])
     sub_router.add_api_route("/api/sites", list_sites_endpoint, methods=["GET"])

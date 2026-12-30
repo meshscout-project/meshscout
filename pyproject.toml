@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "meshscout"
-version = "0.16.1"
+version = "0.17.0"
 description = "Offline-first high-site and topology planning engine for LoRa/MeshCore disaster networks"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -53,7 +53,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "meshscout" = ["data/*.json", "data/packs/*"]
-"meshscout.web" = ["static/*", "static/modules/*", "static/vendor/leaflet/*", "static/vendor/leaflet/images/*"]
+"meshscout.web" = ["static/*", "static/modules/*", "static/fonts/*", "static/vendor/leaflet/*", "static/vendor/leaflet/images/*"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

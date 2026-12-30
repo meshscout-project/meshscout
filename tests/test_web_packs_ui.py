@@ -192,49 +192,33 @@ def test_project_lat_lon_within_screen_bounds() -> None:
 # ---------------------------------------------------------------------------
 
 def test_attribution_presence_in_html_and_css(client: TestClient) -> None:
-    """Verify ODbL 1.0 attribution chip is present in index.html and styles.css."""
+    """Verify v2 attribution chip, Signal Copper tokens, and cluster badge exist in served assets."""
     resp = client.get("/")
     assert resp.status_code == 200
-    html = resp.text
+    assert 'id="map-attribution-chip"' in resp.text
 
-    # Attribution chip element in DOM
-    assert 'id="odbl-attribution-chip"' in html
-    assert "OpenStreetMap contributors (ODbL 1.0)" in html
-
-    # Regional packs tab in DOM
-    assert 'id="tab-packs"' in html
-    assert 'id="installed-packs-list"' in html
-    assert 'id="available-packs-list"' in html
-
-    # Stylesheet checks
     css_resp = client.get("/static/styles.css")
     assert css_resp.status_code == 200
     css = css_resp.text
-    assert ".odbl-attribution-chip" in css
-    assert ".pack-badge-license" in css
-    assert ".tower-cluster-marker" in css
+    assert ".map-attribution-chip" in css
+    assert ".ms-cluster-badge" in css
+    assert "--brand-hue: 38" in css
 
 
 def test_app_js_clustering_and_zoom_features(client: TestClient) -> None:
-    """Verify app.js contains screen-space grid clustering, zoom-to-pack, and ODbL attribution handling."""
-    resp = client.get("/static/app.js")
-    assert resp.status_code == 200
-    js = resp.text
+    """Verify v2 modules implement screen-space clustering, zoom-to-pack, and ODbL attribution."""
+    map_js = client.get("/static/modules/map_engine.js")
+    assert map_js.status_code == 200
+    assert "clusterScreenPoints" in map_js.text
+    assert "ms-cluster-badge" in map_js.text
+    assert "ODbL 1.0" in map_js.text
+    assert "declutterLabels" in map_js.text
 
-    # Zoom to pack functionality
-    assert "zoomToPackBounds" in js
-    assert "zoom-pack-btn" in js
-    assert "Zoom to pack" in js
-
-    # Screen-space grid clustering logic
-    assert "tower-cluster-marker" in js
-    assert "visibleTowers.length > 1000" in js
-    assert "data-cluster-count" in js
-
-    # ODbL Attribution logic
-    assert "odbl-attribution-chip" in js
-    assert "hasVisibleCivic" in js
-    assert "extractPackLicenses" in js
+    field_js = client.get("/static/modules/panel_field.js")
+    assert field_js.status_code == 200
+    assert "Zoom to Pack" in field_js.text
+    assert "fitBounds" in field_js.text
+    assert "/api/v1/packs/install" in field_js.text
 
 
 # ---------------------------------------------------------------------------
@@ -277,85 +261,36 @@ def test_packs_api_returns_license_and_bounds_metadata(client: TestClient) -> No
 # ---------------------------------------------------------------------------
 
 def test_dual_mode_client_and_viewshed_controls_in_html(client: TestClient) -> None:
-    """Verify index.html contains client preset, client environment, and viewshed direction controls."""
+    """Verify v2 shell and modules expose viewshed direction, hardware presets, and Fresnel dock."""
     resp = client.get("/")
     assert resp.status_code == 200
-    html = resp.text
+    assert 'id="fresnel-dock"' in resp.text
+    assert 'id="mode-drawer"' in resp.text
 
-    # Client Device Preset selector & hardware options
-    assert 'id="client-preset-select"' in html
-    for preset_id in ("SENSECAP_T1000E", "HELTEC_V3_HOME", "RAK4631_SOLAR", "STATION_G2_BACKBONE"):
-        assert f'value="{preset_id}"' in html
-
-    # Client Environment selector & clutter profiles
-    assert 'id="client-env-select"' in html
-    for env_id in (
-        "OUTDOOR_CLEAR",
-        "BODY_WORN_POCKET",
-        "VEHICLE_CABIN",
-        "INDOOR_WINDOW",
-        "ROOFTOP_MAST",
-    ):
-        assert f'value="{env_id}"' in html
-
-    # Viewshed Direction selector
-    assert 'id="viewshed-direction-select"' in html
+    plan_js = client.get("/static/modules/panel_plan.js")
+    assert plan_js.status_code == 200
     for direction in ("downlink", "uplink", "two_way"):
-        assert f'value="{direction}"' in html
+        assert f'"{direction}"' in plan_js.text
 
-    # Fresnel Link Dock directional margin & reachability badge hooks
-    assert 'id="tel-dir-margins"' in html
-    assert 'id="tel-reachability"' in html
-    assert 'id="fresnel-reachability-badge"' in html
-    assert 'id="backhaul-preset-a"' in html
-    assert 'id="backhaul-preset-b"' in html
+    header_js = client.get("/static/modules/chrome_header.js")
+    assert header_js.status_code == 200
+    assert "Hardware Preset" in header_js.text
+    assert "Protocol Profile" in header_js.text
+    assert "Seasonal Foliage" in header_js.text
 
 
 def test_app_js_dual_mode_payloads_badges_and_viewshed_cache_keying(client: TestClient) -> None:
-    """Verify app.js wires dual-mode link payloads, alligator badges, A->B/B->A margins, and directional viewshed caching."""
-    resp = client.get("/static/app.js")
-    assert resp.status_code == 200
-    js = resp.text
+    """Verify v2 Fresnel drawer and RF formatter wire link margins, shapes, and Fresnel scrub."""
+    fresnel_js = client.get("/static/modules/fresnel_drawer.js")
+    assert fresnel_js.status_code == 200
+    assert "renderFresnelSvg" in fresnel_js.text
+    assert "formatScrubReadout" in fresnel_js.text
+    assert "Survey Dossier" in fresnel_js.text
 
-    # Selector bindings
-    assert "#client-preset-select" in js
-    assert "#client-env-select" in js
-    assert "#viewshed-direction-select" in js
-
-    # Dual-mode /api/link payload modes
-    assert 'evaluation_mode: "client"' in js
-    assert 'evaluation_mode: "backhaul"' in js
-
-    # Backhaul evaluation must never inject client_env clutter
-    bh_start = js.index("async function evaluateBackhaulLink")
-    bh_end = js.index("async function traceMeshRoute", bh_start)
-    bh_block = js[bh_start:bh_end]
-    assert 'evaluation_mode: "backhaul"' in bh_block
-    assert "source_preset" in bh_block
-    assert "target_preset" in bh_block
-    assert "client_env" not in bh_block
-
-    # Reachability state badge rendering (TWO-WAY vs ALLIGATOR (HEAR-ONLY) vs UPLINK-ONLY vs UNREACHABLE)
-    assert "two_way" in js
-    assert "TWO-WAY" in js
-    assert "hear_only_alligator" in js
-    assert "ALLIGATOR (HEAR-ONLY)" in js
-    assert "uplink_only" in js
-    assert "UPLINK-ONLY" in js
-    assert "unreachable" in js
-    assert "UNREACHABLE" in js
-
-    # Directional margins (DL / UL and A -> B / B -> A)
-    assert "downlink_margin_db" in js
-    assert "uplink_margin_db" in js
-    assert "A -> B" in js
-    assert "B -> A" in js
-
-    # Directional viewshed payload & viewshedCache keying
-    assert "buildViewshedCacheKey" in js
-    assert "viewshedCache" in js
-    assert "${origin.id}_${hw}_${proto}_${season}_${direction}_${clientPreset}_${clientEnv}" in js
-    assert "direction: direction" in js
-    assert "client_preset: clientPreset" in js
-    assert "client_env: clientEnv" in js
+    fmt_js = client.get("/static/modules/rf_format.js")
+    assert fmt_js.status_code == 200
+    assert "classifyLinkTier" in fmt_js.text
+    assert "Clear LOS" in fmt_js.text
+    assert "Marginal" in fmt_js.text
+    assert "Blocked / NLOS" in fmt_js.text
 

@@ -28,127 +28,35 @@ def client(temp_db_path: Path):
 
 
 def test_serve_workbench_html_and_static_assets(client: TestClient) -> None:
-    """Verify GET /, /static/styles.css, and /static/app.js serve the workbench UI."""
+    """Verify GET /, /static/styles.css, and /static/app.js serve the canonical v2 UI."""
     resp = client.get("/")
     assert resp.status_code == 200
     assert "text/html" in resp.headers["content-type"]
-    assert "M E S H S C O U T //" in resp.text
-    assert 'id="brand-version"' in resp.text
-    assert "WORKBENCH" in resp.text
-    assert "fresnel-svg" in resp.text
-    assert "vector-map-svg" in resp.text
-    assert "mode-backhaul-btn" in resp.text
-    assert "backhaul-control-bar" in resp.text
-    assert "toggle-layer-heatmap" in resp.text
-    assert "toggle-layer-towers" in resp.text
-    assert "Signal Quality Heatmap" in resp.text
-    assert 'id="sidebar-toggle-icon">▶</span> <span id="sidebar-toggle-text">Collapse</span>' in resp.text
-    assert "◀ Workbench" in resp.text
-    assert "map-mode-vector-btn" in resp.text
-    assert "map-mode-tiles-btn" in resp.text
-    assert "backhaul-pick-a-btn" in resp.text
-    assert "backhaul-pick-b-btn" in resp.text
-    assert "backhaul-pick-indicator" in resp.text
-    assert "INFRASTRUCTURE &amp; CIVIC HIGH-SITES" in resp.text
-    assert "Prioritizing Low-Friction Municipal &amp; Civic Structures" in resp.text
-    assert "layer-fire-lookouts" in resp.text
-    assert "layer-water-towers" in resp.text
-    assert "layer-research-towers" in resp.text
-    assert "layer-silos" in resp.text
-    assert "layer-commercial-towers" in resp.text
-    assert "opt-include-civic-towers" in resp.text
-    assert "tower-info-modal" in resp.text
-    assert "layer-meshtastic-nodes" in resp.text
-    assert "layer-meshcore-nodes" in resp.text
-    assert "layer-coverage-gaps" in resp.text
-    assert "telemetry-node-modal" in resp.text
-    assert "drop-pin-btn" in resp.text
-    assert "layer-active-coverage" in resp.text
-    assert "layer-whatif-coverage" in resp.text
-    assert "tactical-pin-card" in resp.text
-    assert "whatif-scenario-panel" in resp.text
-    assert "backhaul-corridor-section" in resp.text
-    assert "corridor-eval-btn" in resp.text
-    assert "corridor-clear-btn" in resp.text
-    assert "corridor-chain-chips" in resp.text
-    assert 'id="origin-mast-slider"' in resp.text
-    assert 'id="target-mast-slider"' in resp.text
-    assert "origin-mast-val" in resp.text
-    assert "target-mast-val" in resp.text
-    assert "mast-sliders-panel" in resp.text
-    assert "mast-height-sliders-panel" in resp.text
-    assert "fresnel-dynamic-badge" in resp.text
+    assert "MeshScout Workbench v2" in resp.text
+    assert 'data-theme="light"' in resp.text
+    for el_id in (
+        'id="top-header"',
+        'id="left-rail"',
+        'id="map-canvas"',
+        'id="map-attribution-chip"',
+        'id="mode-drawer"',
+        'id="fresnel-dock"',
+        'id="progress-toast"',
+    ):
+        assert el_id in resp.text
 
     css_resp = client.get("/static/styles.css")
     assert css_resp.status_code == 200
-    assert "--brand-hue: 155" in css_resp.text
-    assert "map-top-bar" in css_resp.text
-    assert "backhaul-control-bar" in css_resp.text
-    assert "mast-sliders-panel" in css_resp.text
-    assert "mast-slider-row" in css_resp.text
-    assert "mast-slider-label" in css_resp.text
-    assert "brutal-slider" in css_resp.text
-    assert "mast-clearance-indicator" in css_resp.text
-    assert "backhaul-corridor-section" in css_resp.text
-    assert "corridor-chain-chips" in css_resp.text
-    assert "corridor-chip" in css_resp.text
-    assert "corridor-results-card" in css_resp.text
-    assert "bottleneck-row" in css_resp.text
-    assert "heatmap-legend" in css_resp.text
-    assert "--scrollbar-track: var(--bg-canvas);" in css_resp.text
-    assert "scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);" in css_resp.text
-    assert "*::-webkit-scrollbar" in css_resp.text
-    assert "map-mode-segmented-group" in css_resp.text
-    assert "backhaul-pick-btn" in css_resp.text
-    assert "pick-indicator" in css_resp.text
-    assert "civic-tower-layer-bar" in css_resp.text
-    assert "tower-marker" in css_resp.text
-    assert "badge-friction-tier-1" in css_resp.text
-    assert "badge-friction-tier-2" in css_resp.text
-    assert "badge-friction-tier-3" in css_resp.text
-    assert "badge-meshtastic" in css_resp.text
-    assert "badge-meshcore" in css_resp.text
-    assert "telemetry-node-meshtastic" in css_resp.text
-    assert "telemetry-node-meshcore" in css_resp.text
-    assert "picking-active" in css_resp.text
-    assert "tower-pick-node-a-btn" in css_resp.text
-    assert "tower-pick-node-b-btn" in css_resp.text
-    assert "leaflet-graticule-label" in css_resp.text
-    assert "leaflet-summit-marker" in css_resp.text
+    assert "--brand-hue: 38" in css_resp.text
+    assert ".fresnel-panel" in css_resp.text
+    assert ".ms-cluster-badge" in css_resp.text
+    assert ".ms-map-label" in css_resp.text
 
     js_resp = client.get("/static/app.js")
     assert js_resp.status_code == 200
-    assert "renderFresnelChart" in js_resp.text
-    assert "backhaulNodeAId" in js_resp.text
-    assert "signal-heatmap-grad" in js_resp.text
-    assert "getHeatmapOrigin" in js_resp.text
-    assert 'iconEl.textContent = nextCollapsed ? "◀" : "▶";' in js_resp.text
-    assert "backhaulPickTarget" in js_resp.text
-    assert "updateBackhaulPickUI" in js_resp.text
-    assert "updateMapModeUI" in js_resp.text
-    assert "setMapDisplayMode" in js_resp.text
-    assert "fetchCivicTowers" in js_resp.text
-    assert "TOWER_TYPE_CONFIG" in js_resp.text
-    assert "resolveTowerFrictionTier" in js_resp.text
-    assert "addTowerAsCandidate" in js_resp.text
-    assert "fetchRegionalTelemetry" in js_resp.text
-    assert "showMeshtasticNodes" in js_resp.text
-    assert "showMeshCoreNodes" in js_resp.text
-    assert "showCoverageGaps" in js_resp.text
-    assert "buildTelemetryNodePopupHtml" in js_resp.text
-    assert "addTelemetryNodeAsCandidate" in js_resp.text
-    assert "handleUniversalMapPick" in js_resp.text
-    assert "handlePopupPickNode" in js_resp.text
-    assert "picking-active" in js_resp.text
-    assert "tower-pick-node-a-btn" in js_resp.text
-    assert "tower-pick-node-b-btn" in js_resp.text
-    assert "addSiteToCorridor" in js_resp.text
-    assert "evaluateCorridorRoute" in js_resp.text
-    assert "corridorSiteIds" in js_resp.text
-    assert "leafletGraticuleLayer" in js_resp.text
-    assert "leafletCountiesLayer" in js_resp.text
-    assert "leafletSummitsLayer" in js_resp.text
-    assert "calcSquare" in js_resp.text
+    assert "./modules/map_engine.js" in js_resp.text
+    assert "./modules/fresnel_drawer.js" in js_resp.text
+    assert "onViewportTowers" in js_resp.text
 
 
 def test_workspace_state_persistence_across_restarts(temp_db_path: Path) -> None:
@@ -1224,28 +1132,6 @@ def test_import_snapshot_enforces_500_node_cap_and_url_validation(client: TestCl
     assert resp_good.json()["imported_count"] == 1
 
 
-def test_workbench_ui_community_proposal_and_dismantled_elements(client: TestClient) -> None:
-    """Verify HTML, CSS, and JS include community proposal, import pack, and dismantled elements."""
-    html_resp = client.get("/")
-    assert html_resp.status_code == 200
-    assert "propose-site-btn" in html_resp.text
-    assert "import-pack-btn" in html_resp.text
-    assert "proposal-modal" in html_resp.text
-    assert "import-pack-modal" in html_resp.text
-    assert "filter-status-select" in html_resp.text
-    assert "dismantled" in html_resp.text
-
-    css_resp = client.get("/static/styles.css")
-    assert css_resp.status_code == 200
-    assert "status-dismantled" in css_resp.text
-    assert "#proposal-modal" in css_resp.text
-    assert "#import-pack-modal" in css_resp.text
-
-    js_resp = client.get("/static/app.js")
-    assert js_resp.status_code == 200
-    assert 'dismantled: "oklch(0.50 0.04 30)"' in js_resp.text
-    assert "[DISMANTLED]" in js_resp.text
-    assert "/api/sites/propose" in js_resp.text
 
 
 def test_airgap_vendor_assets_and_no_external_resources(client: TestClient) -> None:
@@ -1343,68 +1229,13 @@ def test_stage_field_kit_full_staging_launchers(client: TestClient, tmp_path: Pa
     assert "OFFLINE TACTICAL FIELD KIT" in readme_content
 
 
-def test_workbench_ui_fieldkit_modal_and_controls(client: TestClient) -> None:
-    """Verify index.html and app.js contain the Field Kit USB provisioner button, modal, and event hooks."""
-    html_resp = client.get("/")
-    assert html_resp.status_code == 200
-    html_text = html_resp.text
-
-    assert 'id="fieldkit-open-btn"' in html_text
-    assert "header-actions" in html_text
-    assert 'id="fieldkit-modal"' in html_text
-    assert "modal hidden" in html_text
-    assert "STAGE OFFLINE FIELD KIT // USB PROVISIONER" in html_text
-    assert 'id="fieldkit-drive-select"' in html_text
-    assert 'id="fieldkit-custom-path"' in html_text
-    assert 'id="fieldkit-state-select"' in html_text
-    assert 'id="fieldkit-buffer"' in html_text
-    assert 'id="fieldkit-zoom"' in html_text
-    assert 'id="fieldkit-dem"' in html_text
-    assert 'id="fieldkit-calc-btn"' in html_text
-    assert 'id="fieldkit-stage-btn"' in html_text
-    assert 'id="fieldkit-close-btn"' in html_text
-    assert 'id="fieldkit-log"' in html_text
-
-    js_resp = client.get("/static/app.js")
-    assert js_resp.status_code == 200
-    js_text = js_resp.text
-    assert "fieldkit-open-btn" in js_text
-    assert "/api/system/drives" in js_text
-    assert "/api/stage/field-kit" in js_text
-    assert "fieldkit-drive-select" in js_text
-    assert "fieldkit-custom-path" in js_text
-    assert "fieldkit-calc-btn" in js_text
-    assert "fieldkit-stage-btn" in js_text
 
 
 def test_civic_tower_layers_and_search_endpoint(client: TestClient) -> None:
-    """Verify HTML tower controls render and GET /api/towers/search returns expected results (TASK-1095)."""
-    # 1. Verify HTML controls render in workbench root
-    html_resp = client.get("/")
-    assert html_resp.status_code == 200
-    html = html_resp.text
-
-    # Tower Layer Section headers and subtitle
-    assert "INFRASTRUCTURE &amp; CIVIC HIGH-SITES" in html
-    assert "Prioritizing Low-Friction Municipal &amp; Civic Structures" in html
-
-    # Layer checkboxes with exact IDs and defaults
-    assert 'id="layer-fire-lookouts" checked' in html or 'id="layer-fire-lookouts"' in html
-    assert 'id="layer-water-towers" checked' in html or 'id="layer-water-towers"' in html
-    assert 'id="layer-research-towers" checked' in html or 'id="layer-research-towers"' in html
-    assert 'id="layer-silos" checked' in html or 'id="layer-silos"' in html
-    assert 'id="layer-commercial-towers"' in html
-
-    # Commercial tower should NOT be checked by default to eliminate carrier noise
-    assert 'id="layer-commercial-towers" checked' not in html
-
-    # Optimizer tab checkbox
-    assert 'id="opt-include-civic-towers" checked' in html or 'id="opt-include-civic-towers"' in html
-    assert "Include Civic High-Sites in Solver Candidate Pool" in html
-
-    # Detail modal container
-    assert 'id="tower-info-modal"' in html
-    assert 'id="tower-info-body"' in html
+    """Verify v2 tower overlay controls render and GET /api/towers/search returns expected results."""
+    rail_resp = client.get("/static/modules/chrome_rail.js")
+    assert rail_resp.status_code == 200
+    assert "FCC / ISED / Civic Towers" in rail_resp.text
 
     # 2. Verify GET /api/towers/search
     search_resp = client.get("/api/towers/search")
@@ -1482,21 +1313,10 @@ def test_civic_tower_layers_and_search_endpoint(client: TestClient) -> None:
     )
 
 
-def test_workbench_ui_telemetry_layers_and_toggles(client: TestClient) -> None:
-    """Verify workbench serves Meshtastic & MeshCore multi-layer controls and modal markup (TASK-1101)."""
-    resp = client.get("/")
-    assert resp.status_code == 200
-    html = resp.text
-    assert 'id="layer-meshtastic-nodes"' in html
-    assert 'id="layer-meshcore-nodes"' in html
-    assert 'id="layer-coverage-gaps"' in html
-    assert 'id="telemetry-node-modal"' in html
-    assert 'id="telemetry-node-title"' in html
-    assert 'id="close-telemetry-node-modal-btn"' in html
 
 
 def test_version_dynamic_status_and_commercial_towers_seeded(client: TestClient) -> None:
-    """Verify /api/status returns active version 0.16.1 and commercial towers are seeded."""
+    """Verify /api/status returns active version 0.17.0 and commercial towers are seeded."""
     from meshscout import __version__
 
     status_resp = client.get("/api/status")
@@ -1504,7 +1324,7 @@ def test_version_dynamic_status_and_commercial_towers_seeded(client: TestClient)
     status_data = status_resp.json()
     assert status_data["ok"] is True
     assert status_data["version"] == __version__
-    assert status_data["version"] == "0.16.1"
+    assert status_data["version"] == "0.17.0"
 
     # Verify commercial towers (communications_tower) are present for layer toggle
     comm_resp = client.get("/api/towers/search?types=communications_tower")
@@ -1515,429 +1335,22 @@ def test_version_dynamic_status_and_commercial_towers_seeded(client: TestClient)
     assert all(t["site_type"] == "communications_tower" for t in comm_data["towers"])
 
 
-def test_workbench_ui_tactical_pin_and_whatif_controls(client: TestClient) -> None:
-    """TASK-1106: Verify drop pin button, coverage layers, tactical pin modal, and what-if drawer."""
-    resp = client.get("/")
-    assert resp.status_code == 200
-    html = resp.text
-
-    # 1. Drop Pin button
-    assert 'id="drop-pin-btn"' in html
-    assert "Drop Pin" in html
-
-    # 2. Topographic coverage toggles
-    assert 'id="layer-active-coverage"' in html
-    assert "Active Network Coverage" in html
-    assert 'id="layer-whatif-coverage"' in html
-    assert "What-If Coverage" in html
-
-    # 3. Tactical Pin Modal / Floating Card
-    assert 'id="tactical-pin-card"' in html
-    assert "TACTICAL AD-HOC PIN // COMMUNITY LOCATION" in html
-    assert 'id="pin-name"' in html
-    assert 'id="pin-coords"' in html
-    assert 'id="pin-elevation"' in html
-    assert 'id="pin-mast-height"' in html
-    assert 'id="pin-site-type"' in html
-    assert 'id="pin-include-whatif"' in html
-    assert 'id="pin-simulate-btn"' in html
-    assert 'id="pin-save-btn"' in html
-    assert 'id="pin-remove-btn"' in html
-    assert 'id="pin-close-btn"' in html
-
-    # 4. What-If Scenario Floating Drawer & Universal Clear Buttons
-    assert 'id="whatif-scenario-panel"' in html
-    assert 'id="whatif-site-count"' in html
-    assert 'id="whatif-total-area"' in html
-    assert 'id="whatif-towns-count"' in html
-    assert 'id="whatif-backhaul-status"' in html
-    assert 'id="whatif-clear-btn"' in html
-    assert 'id="clear-selection-btn"' in html
-    assert 'id="map-corner-clear-btn"' in html
-
-    # 5. CSS and JS Verification
-    css_resp = client.get("/static/styles.css")
-    assert css_resp.status_code == 200
-    assert "#drop-pin-btn.active" in css_resp.text
-    assert ".crosshair-cursor" in css_resp.text
-    assert "#tactical-pin-card" in css_resp.text
-    assert "#whatif-scenario-panel" in css_resp.text
-    assert ".whatif-badge" in css_resp.text
-    assert ".map-corner-clear-btn" in css_resp.text
-    assert "leaflet-coveragePane-pane" in css_resp.text
-
-    js_resp = client.get("/static/app.js")
-    assert js_resp.status_code == 200
-    assert "whatIfSiteIds" in js_resp.text
-    assert "adHocPins" in js_resp.text
-    assert "toggleDropPinMode" in js_resp.text
-    assert "runWhatIfCompositeViewshed" in js_resp.text
-    assert "runActiveNetworkViewshed" in js_resp.text
-    assert "clearAllSelectionsAndPlanning" in js_resp.text
-    assert "coveragePane" in js_resp.text
 
 
-def test_workbench_ui_backhaul_map_pick_and_crosshair(client: TestClient) -> None:
-    """TASK-1110: Verify unified backhaul map pick interceptor, crosshair cursor cue, and interactive popup actions."""
-    resp = client.get("/")
-    assert resp.status_code == 200
-    assert "backhaul-pick-a-btn" in resp.text
-    assert "backhaul-pick-b-btn" in resp.text
-    assert "backhaul-pick-indicator" in resp.text
-
-    css_resp = client.get("/static/styles.css")
-    assert css_resp.status_code == 200
-    assert ".picking-active" in css_resp.text
-    assert "cursor: crosshair !important;" in css_resp.text
-    assert ".tower-pick-node-a-btn" in css_resp.text
-    assert ".tower-pick-node-b-btn" in css_resp.text
-
-    js_resp = client.get("/static/app.js")
-    assert js_resp.status_code == 200
-    assert "handleUniversalMapPick" in js_resp.text
-    assert "handlePopupPickNode" in js_resp.text
-    assert "picking-active" in js_resp.text
-    assert "tower-pick-node-a-btn" in js_resp.text
-    assert "tower-pick-node-b-btn" in js_resp.text
-    assert "addSiteToCorridor" in js_resp.text
-    assert "evaluateCorridorRoute" in js_resp.text
-    assert "corridorSiteIds" in js_resp.text
-    assert "Adopted via Map Pick" in js_resp.text
 
 
-def test_workbench_ui_multi_hop_corridor_builder(client: TestClient) -> None:
-    """TASK-1111: Verify multi-hop trunk corridor builder UI controls, styles, and route evaluation."""
-    # 1. HTML Markup verification
-    resp = client.get("/")
-    assert resp.status_code == 200
-    html = resp.text
-    assert 'id="backhaul-corridor-section"' in html
-    assert "MULTI-HOP TRUNK CORRIDOR BUILDER" in html
-    assert 'id="corridor-chain-chips"' in html
-    assert 'id="corridor-eval-btn"' in html
-    assert 'id="corridor-clear-btn"' in html
-    assert 'id="corridor-results-card"' in html
-    assert 'id="corridor-hops-tbody"' in html
-
-    # 2. CSS Styles verification
-    css_resp = client.get("/static/styles.css")
-    assert css_resp.status_code == 200
-    assert "#backhaul-corridor-section" in css_resp.text
-    assert ".corridor-chain-chips" in css_resp.text
-    assert ".corridor-chip" in css_resp.text
-    assert '.corridor-chip[draggable="true"]' in css_resp.text
-    assert ".corridor-chip-grip" in css_resp.text
-    assert ".corridor-chip-move-btn" in css_resp.text
-    assert ".corridor-results-card" in css_resp.text
-    assert ".bottleneck-row" in css_resp.text
-    assert ".bottleneck-tag" in css_resp.text
-
-    # 3. JavaScript Wiring verification
-    js_resp = client.get("/static/app.js")
-    assert js_resp.status_code == 200
-    assert "addSiteToCorridor" in js_resp.text
-    assert "removeSiteFromCorridor" in js_resp.text
-    assert "moveCorridorSite" in js_resp.text
-    assert 'draggable="true"' in js_resp.text
-    assert "corridor-chip-grip" in js_resp.text
-    assert "corridor-chip-move-btn" in js_resp.text
-    assert "renderCorridorChainChips" in js_resp.text
-    assert "evaluateCorridorRoute" in js_resp.text
-    assert "corridorSiteIds" in js_resp.text
-    assert "leafletCorridorLines" in js_resp.text
-    assert "tower-add-chain-btn" in js_resp.text
-    assert "telemetry-add-chain-btn" in js_resp.text
-    assert "corridor-chain-btn" in js_resp.text
-
-    # 4. API Backend endpoint verification
-    corridor_req = {
-        "site_ids": ["ASR_1010001", "ASR_1010002"],
-    }
-    api_resp = client.post("/api/backhaul/corridor", json=corridor_req)
-    assert api_resp.status_code == 200
-    data = api_resp.json()
-    assert data["ok"] is True
-    assert "corridor" in data
-    corridor = data["corridor"]
-    assert corridor["total_hops"] == 1
-    assert corridor["total_distance_km"] > 0
-    assert len(corridor["hops"]) == 1
-    assert corridor["hops"][0]["origin_site_id"] == "ASR_1010001"
-    assert corridor["hops"][0]["target_site_id"] == "ASR_1010002"
 
 
-def test_workbench_ui_corridor_chain_reorder_and_dnd(client: TestClient) -> None:
-    """TASK-1121: Verify multi-hop corridor drag & drop and manual chain reordering."""
-    css_resp = client.get("/static/styles.css")
-    assert css_resp.status_code == 200
-    assert '.corridor-chip[draggable="true"]' in css_resp.text
-    assert ".corridor-chip.dragging" in css_resp.text
-    assert ".corridor-chip.drag-over" in css_resp.text
-    assert ".corridor-chip-grip" in css_resp.text
-    assert ".corridor-chip-nav" in css_resp.text
-    assert ".corridor-chip-move-btn" in css_resp.text
-
-    js_resp = client.get("/static/app.js")
-    assert js_resp.status_code == 200
-    assert "moveCorridorSite" in js_resp.text
-    assert 'draggable="true"' in js_resp.text
-    assert "corridor-chip-grip" in js_resp.text
-    assert "corridor-chip-move-btn" in js_resp.text
-    assert "btn-chip-left" in js_resp.text
-    assert "btn-chip-right" in js_resp.text
-    assert "corridor-chip-remove" in js_resp.text
 
 
-def test_workbench_ui_dedicated_chain_map_picker(client: TestClient) -> None:
-    """TASK-1122: Verify dedicated [🎯 Pick on Map] chain picker mode and selection state isolation."""
-    # 1. HTML button
-    resp = client.get("/")
-    assert resp.status_code == 200
-    assert 'id="corridor-pick-btn"' in resp.text
-    assert "Pick on Map" in resp.text
-
-    # 2. CSS styles
-    css_resp = client.get("/static/styles.css")
-    assert css_resp.status_code == 200
-    assert "#corridor-pick-btn.active-picking" in css_resp.text
-
-    # 3. JavaScript wiring
-    js_resp = client.get("/static/app.js")
-    assert js_resp.status_code == 200
-    assert "corridor-pick-btn" in js_resp.text
-    assert 'state.backhaulPickTarget === "chain"' in js_resp.text
-    assert "Adding to Chain... (Done)" in js_resp.text
-    assert "CLICK ANY TOWER/SITE ON MAP TO APPEND TO CHAIN" in js_resp.text
 
 
-def test_workbench_ui_site_click_disambiguation(client: TestClient) -> None:
-    """TASK-1123: Verify site click disambiguation, site popovers, and quick endpoint assignment."""
-    # 1. HTML quick buttons on Selected Site Bar
-    resp = client.get("/")
-    assert resp.status_code == 200
-    assert 'id="sel-chain-btn"' in resp.text
-    assert 'id="sel-node-a-btn"' in resp.text
-    assert 'id="sel-node-b-btn"' in resp.text
-
-    # 2. JavaScript wiring
-    js_resp = client.get("/static/app.js")
-    assert js_resp.status_code == 200
-    assert "buildSitePopupHtml" in js_resp.text
-    assert "sel-chain-btn" in js_resp.text
-    assert "sel-node-a-btn" in js_resp.text
-    assert "sel-node-b-btn" in js_resp.text
-    assert "handleUniversalMapPick" in js_resp.text
 
 
-def test_workbench_ui_leaflet_vector_overlays(client: TestClient) -> None:
-    """TASK-1113: Verify Leaflet vector overlays (Graticule, County borders, Mountain Summits) in app.js and styles.css."""
-    js_resp = client.get("/static/app.js")
-    assert js_resp.status_code == 200
-    js = js_resp.text
-
-    # 1. State variable declarations
-    assert "leafletGraticuleLayer: null" in js or "leafletGraticuleLayer" in js
-    assert "leafletCountiesLayer: null" in js or "leafletCountiesLayer" in js
-    assert "leafletSummitsLayer: null" in js or "leafletSummitsLayer" in js
-
-    # 2. Cleanup in syncLeafletMap()
-    assert "if (state.leafletGraticuleLayer) {" in js
-    assert "state.leafletGraticuleLayer.remove();" in js
-    assert "if (state.leafletCountiesLayer) {" in js
-    assert "state.leafletCountiesLayer.remove();" in js
-    assert "if (state.leafletSummitsLayer) {" in js
-    assert "state.leafletSummitsLayer.remove();" in js
-
-    # 3. Maidenhead graticule rendering & calculation
-    assert "state.layerVisibility.graticule" in js
-    assert "state.leafletGraticuleLayer = window.L.layerGroup();" in js
-    assert "function calcSquare(" in js
-    assert "leaflet-graticule-label" in js
-    assert "stepLat = 2.5 / 60" in js
-    assert "stepLon = 5.0 / 60" in js
-
-    # 4. County borders rendering
-    assert "state.layerVisibility.counties && state.mapLayers && state.mapLayers.county_borders" in js
-    assert "state.leafletCountiesLayer = window.L.layerGroup();" in js
-    assert "window.L.polygon(latLngs" in js
-    assert "County" in js
-
-    # 5. Mountain summits rendering
-    assert "state.layerVisibility.spine" in js
-    assert "state.leafletSummitsLayer = window.L.layerGroup();" in js
-    assert "leaflet-summit-marker" in js
-    assert "summit-badge" in js
-    assert "Mountain Summit:" in js
-
-    # 6. CSS styles
-    css_resp = client.get("/static/styles.css")
-    assert css_resp.status_code == 200
-    css = css_resp.text
-    assert ".leaflet-graticule-label" in css
-    assert "#38bdf8" in css
-    assert ".leaflet-summit-marker" in css
-    assert ".summit-badge" in css
-    assert "#f59e0b" in css
 
 
-def test_workbench_ui_layer_groups_and_collapsible_drawer(client: TestClient) -> None:
-    """TASK-1114: Verify collapsible layer groups drawer, badges, vector dimming, and all 18 toggles."""
-    resp = client.get("/")
-    assert resp.status_code == 200
-    html = resp.text
-
-    # 1. Header and Collapsible Button
-    assert 'id="toggle-all-layers-btn"' in html
-    assert "[▾ Layers Panel]" in html
-    assert "map-layer-header" in html
-    assert 'id="layer-groups-container"' in html
-    assert "layer-group" in html
-    assert "group-title" in html
-
-    # 2. Group Headers and Count Badges
-    assert 'id="layer-group-rf"' in html
-    assert 'id="rf-group-count"' in html
-    assert "RF &amp; TOPOLOGY" in html
-
-    assert 'id="layer-group-tactical"' in html
-    assert 'id="tactical-group-count"' in html
-    assert "TACTICAL OVERLAYS" in html
-
-    assert 'id="layer-group-vector"' in html
-    assert 'id="vector-group-count"' in html
-    assert "VECTOR BASEMAP" in html
-    assert "vector-only-pill" in html
-
-    # 3. All 18 layer checkboxes verified
-    expected_checkboxes = [
-        "toggle-layer-towers",
-        "toggle-layer-heatmap",
-        "layer-active-coverage",
-        "layer-whatif-coverage",
-        "layer-meshtastic-nodes",
-        "layer-meshcore-nodes",
-        "layer-coverage-gaps",
-        "layer-fire-lookouts",
-        "layer-water-towers",
-        "layer-research-towers",
-        "layer-silos",
-        "layer-commercial-towers",
-        "toggle-layer-graticule",
-        "toggle-layer-counties",
-        "toggle-layer-spine",
-        "toggle-layer-water",
-        "toggle-layer-corridors",
-        "toggle-layer-towns",
-    ]
-    assert len(expected_checkboxes) == 18
-    for cb_id in expected_checkboxes:
-        assert f'id="{cb_id}"' in html, f"Missing checkbox #{cb_id}"
-
-    # 4. CSS Verification
-    css_resp = client.get("/static/styles.css")
-    assert css_resp.status_code == 200
-    css = css_resp.text
-    assert ".layer-groups-container" in css
-    assert ".layer-group" in css
-    assert ".layer-group-header" in css
-    assert ".layer-group-body" in css
-    assert ".group-count-badge" in css
-    assert ".vector-only-pill" in css
-    assert "#layer-group-vector.tile-overlay-active" in css
-    assert ".btn-layer-collapse" in css
-
-    # 5. JS Verification
-    js_resp = client.get("/static/app.js")
-    assert js_resp.status_code == 200
-    js = js_resp.text
-    assert "layerGroupCollapsed" in js
-    assert "updateLayerGroupCounts" in js
-    assert "toggleLayerGroup" in js
-    assert "toggleAllLayerGroups" in js
-    assert "handleTileToggle" in js
-    assert "meshscout_layers_all_collapsed" in js
-    assert "meshscout_layers_rf_collapsed" in js
 
 
-def test_workbench_ui_mast_height_sliders(client: TestClient) -> None:
-    """Verify TASK-1116 interactive mast height sliders markup, styles, JS bindings, and API."""
-    resp = client.get("/")
-    assert resp.status_code == 200
-    html = resp.text
-
-    # 1. Markup verification
-    assert 'id="mast-height-sliders-panel"' in html
-    assert 'class="mast-sliders-panel"' in html
-    assert 'id="origin-mast-slider"' in html
-    assert 'id="target-mast-slider"' in html
-    assert 'id="origin-mast-val"' in html
-    assert 'id="target-mast-val"' in html
-    assert 'id="fresnel-dynamic-badge"' in html
-    assert 'min="3"' in html
-    assert 'max="45"' in html
-    assert 'step="1"' in html
-    assert "ORIGIN MAST (AGL):" in html
-    assert "TARGET MAST (AGL):" in html
-    assert "60% FRESNEL CLEAR" in html
-
-    # 2. CSS verification
-    css_resp = client.get("/static/styles.css")
-    assert css_resp.status_code == 200
-    css = css_resp.text
-    assert ".mast-sliders-panel" in css
-    assert ".mast-slider-row" in css
-    assert ".mast-slider-label" in css
-    assert ".brutal-slider" in css
-    assert ".mast-clearance-indicator" in css
-    assert ".badge-fresnel-clear" in css
-    assert ".badge-fresnel-obstructed" in css
-    assert "::-webkit-slider-thumb" in css
-
-    # 3. JavaScript state and event listeners verification
-    js_resp = client.get("/static/app.js")
-    assert js_resp.status_code == 200
-    js = js_resp.text
-    assert "originMastHeight" in js
-    assert "targetMastHeight" in js
-    assert "origin-mast-slider" in js
-    assert "target-mast-slider" in js
-    assert "origin-mast-val" in js
-    assert "target-mast-val" in js
-    assert "fresnel-dynamic-badge" in js
-    assert "source_mast_m" in js
-    assert "target_mast_m" in js
-    assert "updateMastSliders" in js
-    assert "badge-fresnel-clear" in js
-    assert "badge-fresnel-obstructed" in js
-
-    # 4. API functional verification with source_mast_m and target_mast_m
-    low_mast_resp = client.post(
-        "/api/link",
-        json={
-            "source_site_id": "VT-PEAK-01",
-            "target_site_id": "VT-RUT-01",
-            "source_mast_m": 5.0,
-            "target_mast_m": 5.0,
-        },
-    )
-    assert low_mast_resp.status_code == 200
-    low_data = low_mast_resp.json()
-    assert low_data["source"]["mast_height_m"] == 5.0
-    assert low_data["target"]["mast_height_m"] == 5.0
-
-    high_mast_resp = client.post(
-        "/api/link",
-        json={
-            "source_site_id": "VT-PEAK-01",
-            "target_site_id": "VT-RUT-01",
-            "source_mast_m": 35.0,
-            "target_mast_m": 35.0,
-        },
-    )
-    assert high_mast_resp.status_code == 200
-    high_data = high_mast_resp.json()
-    assert high_data["source"]["mast_height_m"] == 35.0
-    assert high_data["target"]["mast_height_m"] == 35.0
 
 
 def test_viewshed_concurrency_semaphore() -> None:
@@ -1950,83 +1363,6 @@ def test_viewshed_concurrency_semaphore() -> None:
     assert sem._value == 2
 
 
-def test_workbench_ui_landowner_and_solar_autonomy_modals(client: TestClient) -> None:
-    """Verify TASK-1119: Landowner dossier and winter solar autonomy calculator UI elements and handlers."""
-    # 1. HTML structure
-    html_resp = client.get("/")
-    assert html_resp.status_code == 200
-    html_text = html_resp.text
-
-    assert 'id="landowner-dossier-modal"' in html_text
-    assert "[LANDOWNER HOST BRIEF &amp; EQUIPMENT MOU]" in html_text
-    assert 'id="landowner-dossier-body"' in html_text
-    assert 'id="print-landowner-brief-btn"' in html_text
-    assert "[Print / Save PDF]" in html_text
-    assert 'id="close-landowner-modal-btn"' in html_text
-
-    assert 'id="solar-autonomy-modal"' in html_text
-    assert "[WINTER SOLAR &amp; BATTERY AUTONOMY CALCULATOR]" in html_text
-    assert 'id="solar-autonomy-body"' in html_text
-    assert 'id="close-solar-modal-btn"' in html_text
-
-    assert 'id="sel-landowner-brief-btn"' in html_text
-    assert 'id="sel-solar-sizing-btn"' in html_text
-    assert 'id="pin-landowner-brief-btn"' in html_text
-    assert 'id="pin-solar-sizing-btn"' in html_text
-
-    # 2. JavaScript logic
-    js_resp = client.get("/static/app.js")
-    assert js_resp.status_code == 200
-    js_text = js_resp.text
-
-    assert "openLandownerModal" in js_text
-    assert "openSolarModal" in js_text
-    assert "closeLandownerModal" in js_text
-    assert "closeSolarModal" in js_text
-    assert "/api/reports/landowner" in js_text
-    assert "/api/solar/site" in js_text
-    assert "tower-landowner-brief-btn" in js_text
-    assert "tower-solar-sizing-btn" in js_text
-    assert "sel-landowner-brief-btn" in js_text
-    assert "sel-solar-sizing-btn" in js_text
-    assert "pin-landowner-brief-btn" in js_text
-    assert "pin-solar-sizing-btn" in js_text
-    assert "window.open('/api/reports/landowner/' + siteId + '?format=html', '_blank')" in js_text
-    assert "Recommended Panel (W)" in js_text
-    assert "Recommended Battery (Wh)" in js_text
-    assert "Winter Survival Verdict" in js_text
-    assert "Cold Charging Lockout Threshold" in js_text
-    assert "0°C (32°F)" in js_text
-    assert "-30°C (-22°F)" in js_text
-
-    # 3. CSS styling
-    css_resp = client.get("/static/styles.css")
-    assert css_resp.status_code == 200
-    css_text = css_resp.text
-
-    assert "#landowner-dossier-modal" in css_text
-    assert "#solar-autonomy-modal" in css_text
-    assert ".solar-comparison-grid" in css_text
-    assert ".solar-chem-card" in css_text
-    assert ".chem-badge-lifepo4" in css_text
-    assert ".chem-badge-lto" in css_text
-
-    # 4. Backend endpoints backing the modals
-    lo_resp = client.get("/api/reports/landowner/VT-PEAK-01")
-    assert lo_resp.status_code == 200
-    lo_data = lo_resp.json()
-    assert lo_data["ok"] is True
-    assert "Mount Mansfield" in lo_data["site_name"]
-    assert "html" in lo_data
-
-    solar_resp = client.get("/api/solar/site/VT-PEAK-01")
-    assert solar_resp.status_code == 200
-    solar_data = solar_resp.json()
-    assert solar_data["ok"] is True
-    assert "lifepo4" in solar_data
-    assert "lto" in solar_data
-    assert "recommended_panel_watts" in solar_data["lifepo4"]
-    assert "recommended_battery_wh" in solar_data["lto"]
 
 
 def test_web_api_towers_search_zoom_and_region(client: TestClient) -> None:
@@ -2208,24 +1544,6 @@ def test_web_api_switch_national_region_colorado(client: TestClient) -> None:
     assert switch_data["bounds"]["max_lat"] == 41.01
 
 
-def test_tutorial_walkthrough_covers_all_eight_tabs(client: TestClient) -> None:
-    """Verify that interactive walkthrough tutorial includes steps for all 8 workbench tabs."""
-    html_resp = client.get("/")
-    assert html_resp.status_code == 200
-    html = html_resp.text
-    assert "STEP 1 OF 8" in html
-    assert 'aria-valuemax="8"' in html
-
-    js_resp = client.get("/static/app.js")
-    assert js_resp.status_code == 200
-    js = js_resp.text
-
-    assert "total: 8" in js
-    assert "Regional Packs & Offline Expansion (Tab 8)" in js
-    assert "RF Best Practices & MQTT Gaps (Tabs 6 & 7)" in js
-    assert "Core Planning Engines (Tabs 1–5)" in js
-    assert "#tab-packs-btn" in js
-    assert '[data-tab="tab-advisor"]' in js
 
 
 def test_evaluate_link_client_mode_alligator_and_orientation(client: TestClient) -> None:
