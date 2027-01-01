@@ -1,16 +1,16 @@
 {
   "manifest_version": "1.0.0",
-  "generated_at": "2026-11-10T22:50:20.009423+00:00",
+  "generated_at": "2027-01-01T00:54:53.396090+00:00",
   "packs": {
     "towers-vt": {
       "pack_id": "towers-vt",
       "region_code": "VT",
       "pack_version": "1.0.0",
       "schema_version": 2,
-      "row_count": 53,
-      "sha256": "c10126e366699d4f66c0f93cdb16be1a84391c54c341d0e75e27338a2f48d70b",
-      "size_bytes": 7680,
-      "url": null,
+      "row_count": 187,
+      "sha256": "b531fe92ba2e658f8ddac54f6b0d92d6808c151b1e4c8e6412056e244c86722a",
+      "size_bytes": 22977,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-vt-1.0.0.sqlite.gz",
       "sources": [
         {
           "dataset": "fcc_asr",
@@ -34,10 +34,10 @@
       "region_code": "VT",
       "pack_version": "1.0.0",
       "schema_version": 2,
-      "row_count": 5,
-      "sha256": "b1c39d95e5fe13a400617af603d5ab18fc84863f41b26aab08996074711e6823",
-      "size_bytes": 2145,
-      "url": null,
+      "row_count": 7,
+      "sha256": "9cdae606033f2a9c9815dbcf91c18f03f5bcc453404547629d4310def2b94397",
+      "size_bytes": 2453,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-vt-civic-osm-1.0.0.sqlite.gz",
       "sources": [
         {
           "dataset": "civic_osm",
@@ -45,6 +45,1794 @@
           "attribution": "© OpenStreetMap contributors (ODbL 1.0)",
           "retrieved_at": "",
           "source_url": "https://overpass-api.de/api/interpreter"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-nh": {
+      "pack_id": "towers-nh",
+      "region_code": "NH",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 530,
+      "sha256": "d565773a2b9cea6ed2c44487ced05cb0787227f1054383396728b9eb1438ad2d",
+      "size_bytes": 60442,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-nh-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-nh-civic-osm": {
+      "pack_id": "towers-nh-civic-osm",
+      "region_code": "NH",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 3,
+      "sha256": "d3d2a3bdbf88339ca19496e50ef27a542b9d77238d7a8750f57110a55f5f1590",
+      "size_bytes": 1813,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-nh-civic-osm-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "civic_osm",
+          "license": "ODbL 1.0",
+          "attribution": "© OpenStreetMap contributors (ODbL 1.0)",
+          "retrieved_at": "",
+          "source_url": "https://overpass-api.de/api/interpreter"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-ny": {
+      "pack_id": "towers-ny",
+      "region_code": "NY",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 4034,
+      "sha256": "9de58e86a9ec7dd7c038207706a4cd23a695c0f6e7c3740915463cca6d58e27c",
+      "size_bytes": 470099,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-ny-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-ny-civic-osm": {
+      "pack_id": "towers-ny-civic-osm",
+      "region_code": "NY",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 3,
+      "sha256": "50fa9a2ffbcfeade18fa672b4bd133a9b321d1072f80f5c7ebef0ebf941bd052",
+      "size_bytes": 1782,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-ny-civic-osm-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "civic_osm",
+          "license": "ODbL 1.0",
+          "attribution": "© OpenStreetMap contributors (ODbL 1.0)",
+          "retrieved_at": "",
+          "source_url": "https://overpass-api.de/api/interpreter"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-me": {
+      "pack_id": "towers-me",
+      "region_code": "ME",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 1145,
+      "sha256": "61b3789d6aac9c8e5f0b4e13320f897a536c5daeb4903492cdafbb5121a85d2a",
+      "size_bytes": 130097,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-me-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-ma": {
+      "pack_id": "towers-ma",
+      "region_code": "MA",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 1080,
+      "sha256": "5aa5c34b6c5654c1205ef1b5b4681558d5939e94a091b6b088779b8a18cb5558",
+      "size_bytes": 120405,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-ma-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-ma-civic-osm": {
+      "pack_id": "towers-ma-civic-osm",
+      "region_code": "MA",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 1,
+      "sha256": "e7460071076d6b3505c656278331fcacfccea3432a05d84f99fd19d687ec1a2a",
+      "size_bytes": 1403,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-ma-civic-osm-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "civic_osm",
+          "license": "ODbL 1.0",
+          "attribution": "© OpenStreetMap contributors (ODbL 1.0)",
+          "retrieved_at": "",
+          "source_url": "https://overpass-api.de/api/interpreter"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-ca_qc": {
+      "pack_id": "towers-ca_qc",
+      "region_code": "CA_QC",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 17535,
+      "sha256": "4fef438133adfe79e3174076d21fd83bbd6f76d28570638b7b2228179eab2938",
+      "size_bytes": 2241451,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-ca_qc-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-al": {
+      "pack_id": "towers-al",
+      "region_code": "AL",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 5238,
+      "sha256": "5cfb3f657c80e50ca76aec9c0218c27eb8e2c3349b7825173ebfe3550b328589",
+      "size_bytes": 561140,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-al-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-ak": {
+      "pack_id": "towers-ak",
+      "region_code": "AK",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 1450,
+      "sha256": "48a0f23425d8c040dd7ca4313cf186cc1378496ea18963c5273aec4e425f0cf0",
+      "size_bytes": 151319,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-ak-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-az": {
+      "pack_id": "towers-az",
+      "region_code": "AZ",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 1915,
+      "sha256": "0407e004872d1b910e5412b7f7da7b741410c88a1bdaeb10de7fd0e85a2421ce",
+      "size_bytes": 204826,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-az-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-ar": {
+      "pack_id": "towers-ar",
+      "region_code": "AR",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 3350,
+      "sha256": "2e7caa6f6462378586da15ad141bfff44b50cf00d5977625010d29b6edf9dcc8",
+      "size_bytes": 362884,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-ar-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-ca": {
+      "pack_id": "towers-ca",
+      "region_code": "CA",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 6833,
+      "sha256": "24c1a719208055929b14b7151eaae7b08767fc44e4a3b367f82ba14fef5a7dc1",
+      "size_bytes": 736948,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-ca-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-co": {
+      "pack_id": "towers-co",
+      "region_code": "CO",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 1657,
+      "sha256": "a39ff627773c1798b6c5f9c4f7cf4cb7f93f6eec2836ecf37e43d21f91351474",
+      "size_bytes": 182541,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-co-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-ct": {
+      "pack_id": "towers-ct",
+      "region_code": "CT",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 536,
+      "sha256": "60f3778dd34f9ead03799b25f475508f2a709a7cbe99112003fcdbedd70fdf3a",
+      "size_bytes": 61162,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-ct-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-de": {
+      "pack_id": "towers-de",
+      "region_code": "DE",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 263,
+      "sha256": "7b8dc5e3603fa24c47058b70aac2dc44df03045f04c8a89d0996cfc9d49ea6e0",
+      "size_bytes": 29299,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-de-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-fl": {
+      "pack_id": "towers-fl",
+      "region_code": "FL",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 7214,
+      "sha256": "5039256e7ecf666ccc3ef3539560fb44e57964b6e332beda14e392fb609ca500",
+      "size_bytes": 780490,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-fl-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-ga": {
+      "pack_id": "towers-ga",
+      "region_code": "GA",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 6351,
+      "sha256": "30db889fde6a66ac4e667cab1dce9b85caeacc32ff2da614eb9afa2e5b9c3ad6",
+      "size_bytes": 687225,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-ga-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-hi": {
+      "pack_id": "towers-hi",
+      "region_code": "HI",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 330,
+      "sha256": "724dcc42b421e8609366d33371c48f8f597dc8f64a69dfb379e1af4d0a0c46ed",
+      "size_bytes": 36778,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-hi-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-id": {
+      "pack_id": "towers-id",
+      "region_code": "ID",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 997,
+      "sha256": "6e1013e2dac446371b7d205b531190ab7db30f5d548567ac5e07745c84b1dc25",
+      "size_bytes": 109566,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-id-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-il": {
+      "pack_id": "towers-il",
+      "region_code": "IL",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 5518,
+      "sha256": "4e403103a080ce0b74231446b8184eee3a14726ccf59e34decd94bdea573c830",
+      "size_bytes": 604687,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-il-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-in": {
+      "pack_id": "towers-in",
+      "region_code": "IN",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 4105,
+      "sha256": "4460dd067d440676e9fb14dc166a3848d5d633b39e187e572e1ce838dad29390",
+      "size_bytes": 449700,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-in-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-ia": {
+      "pack_id": "towers-ia",
+      "region_code": "IA",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 3436,
+      "sha256": "70e44bc1acec4fb587a56d48bcdda22683d5072b228afeb0e23a342cb85952a7",
+      "size_bytes": 378410,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-ia-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-ks": {
+      "pack_id": "towers-ks",
+      "region_code": "KS",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 3116,
+      "sha256": "c26a3f50fba4413467ae188674c2cf875b4bdb4d9603dde56b9575c9c5173331",
+      "size_bytes": 341690,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-ks-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-ky": {
+      "pack_id": "towers-ky",
+      "region_code": "KY",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 3122,
+      "sha256": "5f019a4504fc96a6f96d803fadd1f83b53a9d5fa9dba75c800dc995779212514",
+      "size_bytes": 342113,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-ky-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-la": {
+      "pack_id": "towers-la",
+      "region_code": "LA",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 4100,
+      "sha256": "8800598f5b79accc98f920e1e3c5618fb9d75d58b9af7c63e2f73d802a0a80d8",
+      "size_bytes": 443794,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-la-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-md": {
+      "pack_id": "towers-md",
+      "region_code": "MD",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 1447,
+      "sha256": "3a1f88dc9264d346ed2439b4069624925abfc9fbdaa3d72465e256cca53f2007",
+      "size_bytes": 159523,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-md-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-mi": {
+      "pack_id": "towers-mi",
+      "region_code": "MI",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 5224,
+      "sha256": "8c8650036ca8b78b8cd2f56d4dc6ea2bb077452893b1b176e6dca8af915a0a12",
+      "size_bytes": 572834,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-mi-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-mn": {
+      "pack_id": "towers-mn",
+      "region_code": "MN",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 3248,
+      "sha256": "dd49f0f605e321e2eecc8cf5c9fa60ba9ae3e0f35b9eb253fcc5b2a254182be8",
+      "size_bytes": 358120,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-mn-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-ms": {
+      "pack_id": "towers-ms",
+      "region_code": "MS",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 4216,
+      "sha256": "bc637c6a3bd2aa7ac5e5c03cc680a255a5dcf25082d0d329a8b1cef9dc0acc15",
+      "size_bytes": 446163,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-ms-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-mo": {
+      "pack_id": "towers-mo",
+      "region_code": "MO",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 4989,
+      "sha256": "5ddac238c6dd0021ccb09ec77f6c2875558457c8d8a758604a4d1c8a31cb67c1",
+      "size_bytes": 547265,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-mo-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-mt": {
+      "pack_id": "towers-mt",
+      "region_code": "MT",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 1041,
+      "sha256": "ddc841dfd671e5dbea6cfb04bbb82ebd4102242b12f191be0acf1f66c89ebcb1",
+      "size_bytes": 115412,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-mt-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-ne": {
+      "pack_id": "towers-ne",
+      "region_code": "NE",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 2244,
+      "sha256": "02ee04edd636b59c8628b1accb6a13dd1dca66f2e992eb0b53e0f1a5d2f5c4af",
+      "size_bytes": 244371,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-ne-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-nv": {
+      "pack_id": "towers-nv",
+      "region_code": "NV",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 993,
+      "sha256": "5d29dce5fcfb1f59e0b5f98c5fd5ea141f4afa7d1a3bf7b5f7b5ce10d5b9c69d",
+      "size_bytes": 104455,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-nv-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-nj": {
+      "pack_id": "towers-nj",
+      "region_code": "NJ",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 1245,
+      "sha256": "840e624054a2c5fbdf1518dda3f9c312c38d945acda96d129ad9ae15d59bf261",
+      "size_bytes": 139587,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-nj-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-nm": {
+      "pack_id": "towers-nm",
+      "region_code": "NM",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 1295,
+      "sha256": "7e2abd547a350132a8951e87bac5af1f989e62a547cdc58a25351934ed4f8389",
+      "size_bytes": 142860,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-nm-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-nc": {
+      "pack_id": "towers-nc",
+      "region_code": "NC",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 4866,
+      "sha256": "1327f73e91a1a18019fe1ab28b015c73f7314de7268653b2b9f3cd6cfbd0243e",
+      "size_bytes": 527195,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-nc-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-nd": {
+      "pack_id": "towers-nd",
+      "region_code": "ND",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 1317,
+      "sha256": "97dc0a1682b901860d4529dacf68d27c7dcfc67f9f9179237b96cfc7bf26887b",
+      "size_bytes": 144128,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-nd-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-oh": {
+      "pack_id": "towers-oh",
+      "region_code": "OH",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 6543,
+      "sha256": "508e796e24ec0f18cd64f76d4868205d4a29943707814647a030ad75cf24585f",
+      "size_bytes": 706614,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-oh-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-ok": {
+      "pack_id": "towers-ok",
+      "region_code": "OK",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 4647,
+      "sha256": "108953775e7e35d6393fea5bd411ce9b3a50f9ec9d86deffc22d855c88ba9cc5",
+      "size_bytes": 505166,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-ok-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-or": {
+      "pack_id": "towers-or",
+      "region_code": "OR",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 1511,
+      "sha256": "743a9a33483a4185789243dc71caf0988818072fb208bb7a197dcfdf755160fb",
+      "size_bytes": 165793,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-or-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-pa": {
+      "pack_id": "towers-pa",
+      "region_code": "PA",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 4377,
+      "sha256": "51ea423c942f93252fdbcac7d86cd361ee5ce9e13f967c58bc528b8ab6747db3",
+      "size_bytes": 485132,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-pa-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-ri": {
+      "pack_id": "towers-ri",
+      "region_code": "RI",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 210,
+      "sha256": "fe2455e7ce92d708645ff807557ad7fd1fa40e8fd9f62a1347d1fa68a2cb4b5f",
+      "size_bytes": 24606,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-ri-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-sc": {
+      "pack_id": "towers-sc",
+      "region_code": "SC",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 3677,
+      "sha256": "e2d9cda68394c0ad5a5bd91c84ab124d295504ae09150305ec4cd829088b8410",
+      "size_bytes": 393128,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-sc-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-sd": {
+      "pack_id": "towers-sd",
+      "region_code": "SD",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 1055,
+      "sha256": "3e1182960cfe261034398221718d58dfc0cfffceb00b313114524eed4b0241e7",
+      "size_bytes": 116654,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-sd-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-tn": {
+      "pack_id": "towers-tn",
+      "region_code": "TN",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 4038,
+      "sha256": "9278512ca9f4d2dc8b5ffd76dbd63558da2e1eb8d9eedec78b198706dbb47838",
+      "size_bytes": 434966,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-tn-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-tx": {
+      "pack_id": "towers-tx",
+      "region_code": "TX",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 16387,
+      "sha256": "93335821e1e8bfc871f84122afbe8491d570874895cc38e5f00eb0096b4bb3c0",
+      "size_bytes": 1795226,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-tx-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-ut": {
+      "pack_id": "towers-ut",
+      "region_code": "UT",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 886,
+      "sha256": "bf07364fceef28bede72ff5b80746baa47489f21ab8f790a84ee556b93302839",
+      "size_bytes": 97620,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-ut-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-va": {
+      "pack_id": "towers-va",
+      "region_code": "VA",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 3182,
+      "sha256": "ce089ddf705141f0287052d70f2058e83b17b0a63d9f5875809867b21dde71e5",
+      "size_bytes": 348388,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-va-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-wa": {
+      "pack_id": "towers-wa",
+      "region_code": "WA",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 2864,
+      "sha256": "14634122d858c98aea98d2432f3187110714340ca6505b3e262d8e5b90537cca",
+      "size_bytes": 312387,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-wa-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-wv": {
+      "pack_id": "towers-wv",
+      "region_code": "WV",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 1622,
+      "sha256": "ca111363d22b2768465f355c0881411dda8a28bb74730f541e86fe4075aa9740",
+      "size_bytes": 177189,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-wv-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-wi": {
+      "pack_id": "towers-wi",
+      "region_code": "WI",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 4283,
+      "sha256": "d7a00538891fb438013df6a43ce0ddc5831c93a8505900563fbb023d1d25742f",
+      "size_bytes": 466587,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-wi-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-wy": {
+      "pack_id": "towers-wy",
+      "region_code": "WY",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 591,
+      "sha256": "cbb97fd9827d4b2bef1c4fadd1a70cf5c5f8639804ef29e1170bd93aa79ec8fa",
+      "size_bytes": 67093,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-wy-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-dc": {
+      "pack_id": "towers-dc",
+      "region_code": "DC",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 48,
+      "sha256": "4de14aec71bafd44f5faaddcd695e9f968085855f05a42c093b7678a2541dd5a",
+      "size_bytes": 6739,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-dc-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-pr": {
+      "pack_id": "towers-pr",
+      "region_code": "PR",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 883,
+      "sha256": "800ad0bdf81b31859956eafd9b63d9192940b3ea1e02e39827690d7e12f5c2a5",
+      "size_bytes": 94377,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-pr-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-ca_ab": {
+      "pack_id": "towers-ca_ab",
+      "region_code": "CA_AB",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 23010,
+      "sha256": "f0d48dce5f2c5c7f3b2c9b8339e70da99ab81fdd53b655e6651277b1189f4175",
+      "size_bytes": 2727471,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-ca_ab-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-ca_bc": {
+      "pack_id": "towers-ca_bc",
+      "region_code": "CA_BC",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 19089,
+      "sha256": "31eea1e7142e066a0a1ef996ad45fcd4e26c47caaa7caefbf240d5b46b4d340e",
+      "size_bytes": 2369267,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-ca_bc-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-ca_mb": {
+      "pack_id": "towers-ca_mb",
+      "region_code": "CA_MB",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 5907,
+      "sha256": "aac7c17d4240e1ffbc8d3219c8b7a3cd9e3abc14a72d8e676d436a6226785db9",
+      "size_bytes": 723019,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-ca_mb-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-ca_nb": {
+      "pack_id": "towers-ca_nb",
+      "region_code": "CA_NB",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 2618,
+      "sha256": "75208d9ebce51e928b0a398d96f28c6ffcf719c3a31733b59449e74af9896093",
+      "size_bytes": 325026,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-ca_nb-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-ca_nl": {
+      "pack_id": "towers-ca_nl",
+      "region_code": "CA_NL",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 2062,
+      "sha256": "7b903dea7b63e6ec1186c05f1924b21f22bfa2e5c0ef35c5cd86657ef8384117",
+      "size_bytes": 253461,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-ca_nl-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-ca_ns": {
+      "pack_id": "towers-ca_ns",
+      "region_code": "CA_NS",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 3374,
+      "sha256": "b9ff86420fd1bf5b8dab0cef51043931d06c2e81b4c044831ddc080c9ce10e35",
+      "size_bytes": 405239,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-ca_ns-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-ca_on": {
+      "pack_id": "towers-ca_on",
+      "region_code": "CA_ON",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 24224,
+      "sha256": "2f88be2155675daee80bb45ac9247af4481eee63158c7022d3a37b9d50f8cc14",
+      "size_bytes": 3043363,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-ca_on-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-ca_pe": {
+      "pack_id": "towers-ca_pe",
+      "region_code": "CA_PE",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 478,
+      "sha256": "7c2508f7d40933b59c72ec745e37d9a1e58086a82ed1072b89d6a8ff7ebc3aed",
+      "size_bytes": 59173,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-ca_pe-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-ca_sk": {
+      "pack_id": "towers-ca_sk",
+      "region_code": "CA_SK",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 8222,
+      "sha256": "54352c2332d9726dc0bbc6c070b68bcc8fcfa334314af1b8be17cfa55a8ae1e2",
+      "size_bytes": 973623,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-ca_sk-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-ca_nt": {
+      "pack_id": "towers-ca_nt",
+      "region_code": "CA_NT",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 805,
+      "sha256": "50a8d453c2da3f44e118d81dca2fe9b5a7e2f683aec84d404df0d961840b0421",
+      "size_bytes": 94111,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-ca_nt-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-ca_nu": {
+      "pack_id": "towers-ca_nu",
+      "region_code": "CA_NU",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 524,
+      "sha256": "ab7031774ea146cbaec9950982c7f902d81d0f13eaea6fecfc18e7755ae4a885",
+      "size_bytes": 60712,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-ca_nu-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
+        }
+      ],
+      "required_hgt_tiles": []
+    },
+    "towers-ca_yt": {
+      "pack_id": "towers-ca_yt",
+      "region_code": "CA_YT",
+      "pack_version": "1.0.0",
+      "schema_version": 2,
+      "row_count": 641,
+      "sha256": "3ee874198b303be6b826b5c847bd4e8ca46ac632102e49de2fa064ba0922bdf4",
+      "size_bytes": 76304,
+      "url": "https://github.com/meshscout-project/meshscout/releases/download/packs-2027.01.01/towers-ca_yt-1.0.0.sqlite.gz",
+      "sources": [
+        {
+          "dataset": "fcc_asr",
+          "license": "Public Domain",
+          "attribution": "Federal Communications Commission (FCC)",
+          "retrieved_at": "",
+          "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip"
+        },
+        {
+          "dataset": "ised_sms",
+          "license": "Open Government Licence - Canada",
+          "attribution": "Innovation, Science and Economic Development Canada (ISED)",
+          "retrieved_at": "",
+          "source_url": "https://www.ic.gc.ca/engineering/SMS_TAFL_Files/TAFL_LTAF.zip"
         }
       ],
       "required_hgt_tiles": []
